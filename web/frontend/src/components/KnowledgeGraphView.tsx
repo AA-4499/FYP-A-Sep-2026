@@ -96,7 +96,7 @@ async function requestApi<T>(path: string, signal?: AbortSignal, method = "GET")
   if (error) throw new Error(error.message);
   if (!data.session) throw new Error("Sign in with an authorised Doctor account to load assigned knowledge graphs.");
   const apiBase = getForecastApiUrl();
-  if (!apiBase) throw new Error("The Python backend is not configured. Set VITE_API_BASE_URL to the backend origin.");
+  if (!apiBase) throw new Error("The Python backend is not configured. Set VITE_MODEL_API_BASE_URL to the backend origin.");
   const response = await fetch(apiBase + path, {
     method,
     signal,

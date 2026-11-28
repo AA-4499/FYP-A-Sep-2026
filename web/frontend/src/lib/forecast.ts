@@ -59,6 +59,7 @@ export function getForecastApiUrl(): string {
       : null;
   return (
     saved ||
+    import.meta.env.VITE_MODEL_API_BASE_URL?.trim() ||
     (import.meta.env.VITE_API_BASE_URL as string) ||
     (import.meta.env.DEV ? "http://localhost:5000" : "")
   )

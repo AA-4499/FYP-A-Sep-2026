@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { LayoutDashboard, Users, Activity, FileText, Settings, Share2, ArrowLeft, Menu, X, PanelLeftClose, User, Heart, Lightbulb } from "lucide-react";
+import { LayoutDashboard, Users, Activity, FileText, Settings, Share2, ArrowLeft, Menu, X, PanelLeftClose, User, Heart } from "lucide-react";
 import type { NavigationModule } from "../types";
 
 interface SidebarProps {
@@ -57,7 +57,6 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode, activeModule, onSelectMo
     { id: "patient_profile", label: "My profile", icon: User },
     { id: "patient_monitoring", label: "My health", icon: Activity },
     { id: "patient_digital_twin", label: "My digital twin", icon: Heart },
-    { id: "patient_recommendations", label: "My recommendations", icon: Lightbulb },
     { id: "patient_lab_results", label: "Prediction history", icon: FileText },
     { id: "patient_reports", label: "Reports", icon: FileText },
     { id: "patient_settings", label: "Settings", icon: Settings },

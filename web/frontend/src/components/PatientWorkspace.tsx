@@ -1,6 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
-import { ArrowRight, ChevronDown, LogOut, PanelRightClose, RefreshCw } from "lucide-react";
+import { ChevronDown, LogOut, PanelRightClose, RefreshCw } from "lucide-react";
 import { getSupabaseClient } from "../lib/supabase";
 import { loadPatientDashboard } from "../lib/patientDashboard";
 import type { PatientDashboardData } from "../lib/patientDashboard";
@@ -15,12 +15,11 @@ import {
 import { RiskSimulationView } from "./RiskSimulationView";
 import { mapClinicalRecord } from "../lib/clinicalData";
 import { readClinicalRows } from "../lib/supabaseRows";
-import { PersonalizedRecommendationsView } from "./PersonalizedRecommendationsView";
 import { PatientHomeView } from "./PatientHomeView";
 import { PatientRightSidebar } from "./PatientRightSidebar";
 import { listPredictionResults } from "../lib/predictionResults";
 import type { GlucoseForecast } from "../lib/forecast";
-import { buildPatientRecommendations, recommendationKnowledgeSummary, type PatientKnowledgeGraph } from "../lib/patientRecommendations";
+import { buildPatientRecommendations, type PatientKnowledgeGraph } from "../lib/patientRecommendations";
 import { loadPatientKnowledgeGraph } from "../lib/patientKnowledgeGraph";
 
 const card =
@@ -30,7 +29,6 @@ const pages = new Set<NavigationModule>([
   "patient_profile",
   "patient_monitoring",
   "patient_digital_twin",
-  "patient_recommendations",
   "patient_reports",
   "patient_settings",
   "patient_lab_results",
@@ -50,7 +48,7 @@ export function PatientWorkspace({
       typeof window !== "undefined"
         ? localStorage.getItem("dt_patient_active_page")
         : null;
-    return saved && pages.has(saved as NavigationModule)
+    return saved && saved !== "patient_recommendations" && pages.has(saved as NavigationModule)
       ? (saved as NavigationModule)
       : "patient_home";
   });
@@ -58,16 +56,16 @@ export function PatientWorkspace({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
+  const hasLoadedDashboard = useRef(false);
   const [isRightSidebarOpen, setIsRightSidebarOpen] = useState(true);
   const [latestForecast, setLatestForecast] = useState<GlucoseForecast | null>(null);
   const [forecastUpdatedAt, setForecastUpdatedAt] = useState<string | null>(null);
   const [knowledgeGraph, setKnowledgeGraph] = useState<PatientKnowledgeGraph | null>(null);
   const [digitalTwinInitialTab, setDigitalTwinInitialTab] = useState<"forecast" | "events">("forecast");
-  const [recommendationsUpdatedAt, setRecommendationsUpdatedAt] = useState(() => new Date().toLocaleString());
+  const [recommendationsUpdatedAt, setRecommendationsUpdatedAt] = useState(() => new Date().toLocaleTimeString());
   useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setData(null);
+    if (!hasLoadedDashboard.current) setLoading(true);
     setError("");
     const client = getSupabaseClient();
     if (!client) {
@@ -87,10 +85,13 @@ export function PatientWorkspace({
             ),
           };
         }
-        if (!cancelled) setData(result);
+        if (!cancelled) {
+          hasLoadedDashboard.current = true;
+          setData(result);
+        }
       })
       .catch((failure) => {
-        if (!cancelled)
+        if (!cancelled && !hasLoadedDashboard.current)
           setError(
             failure instanceof Error
               ? failure.message
@@ -104,6 +105,19 @@ export function PatientWorkspace({
       cancelled = true;
     };
   }, [user.id, retry]);
+  useEffect(() => {
+    const refreshWhenActive = () => {
+      if (document.visibilityState === "visible") setRetry(value => value + 1);
+    };
+    const timer = window.setInterval(refreshWhenActive, 60_000);
+    window.addEventListener("focus", refreshWhenActive);
+    document.addEventListener("visibilitychange", refreshWhenActive);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshWhenActive);
+      document.removeEventListener("visibilitychange", refreshWhenActive);
+    };
+  }, []);
   const name =
     data?.profile.full_name?.trim() ||
     (typeof user.user_metadata?.full_name === "string"
@@ -157,9 +171,8 @@ export function PatientWorkspace({
     forecastSavedAt: forecastUpdatedAt,
   }) : [], [patient, latestForecast, knowledgeGraph, forecastUpdatedAt]);
   useEffect(() => {
-    setRecommendationsUpdatedAt(new Date().toLocaleString());
-  }, [patient?.id, latestForecast, knowledgeGraph, retry]);
-
+    setRecommendationsUpdatedAt(new Date().toLocaleTimeString());
+  }, [patient, latestForecast, knowledgeGraph, forecastUpdatedAt]);
   const navigate = (module: NavigationModule, twinTab: "forecast" | "events" = "forecast") => {
     const aliases: Partial<Record<NavigationModule, NavigationModule>> = {
       monitoring: "patient_monitoring",
@@ -342,31 +355,17 @@ export function PatientWorkspace({
                   </section>
                 )}
                 {page === "patient_monitoring" && (
-                  <>
-                  <button type="button" onClick={() => navigate("patient_recommendations")} className="inline-flex items-center gap-1.5 rounded-xl border border-teal-100 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100">See suggestions from My health <ArrowRight size={14}/></button>
                   <RecordedMonitoring
                     patient={patient}
                     onNavigate={navigate}
                     allowPatientSelection={false}
                   />
-                  </>
                 )}
                 {page === "patient_lab_results" && <LabResultsView key={patient.id} patient={patient} />}
                 {page === "patient_reports" && (
                   <RecordedReport patient={patient} />
                 )}
-                {page === "patient_recommendations" && (
-                  <PersonalizedRecommendationsView
-                    recommendations={recommendations}
-                    knowledge={recommendationKnowledgeSummary(knowledgeGraph)}
-                    updatedAt={recommendationsUpdatedAt}
-                    onOpenHealth={() => navigate("patient_monitoring")}
-                    onOpenWhatIf={() => navigate("patient_digital_twin", "events")}
-                  />
-                )}
                 {page === "patient_digital_twin" && (
-                  <>
-                  <button type="button" onClick={() => navigate("patient_recommendations")} className="inline-flex items-center gap-1.5 rounded-xl border border-teal-100 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100">See suggestions from this digital twin <ArrowRight size={14}/></button>
                   <RiskSimulationView
                     key={patient.id}
                     patient={patient}
@@ -374,7 +373,6 @@ export function PatientWorkspace({
                     initialTab={digitalTwinInitialTab}
                     onForecastUpdate={handleForecastUpdate}
                   />
-                  </>
                 )}
               </>
             )
@@ -397,7 +395,8 @@ export function PatientWorkspace({
             patientId={recordId || patient?.id}
             recommendations={recommendations}
             recommendationMode="personalized"
-            canViewKnowledgeGraph={false}
+            recommendationsUpdatedAt={recommendationsUpdatedAt}
+            canViewKnowledgeGraph
             onNavigate={navigate}
             isOpen={isRightSidebarOpen}
             onClose={() => setIsRightSidebarOpen(false)}

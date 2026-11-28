@@ -8,12 +8,11 @@ import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { AuthGateway } from "./components/AuthGateway";
 import { SupabaseConfigModal } from "./components/SupabaseConfigModal";
-import { PersonalizedRecommendationsView } from "./components/PersonalizedRecommendationsView";
 import { RiskSimulationView } from "./components/RiskSimulationView";
 import { PatientHomeView } from "./components/PatientHomeView";
 import { PatientRightSidebar } from "./components/PatientRightSidebar";
 import { createDemoRecommendations, type ClinicalRecommendation } from "./data/knowledgeGraphDemoData";
-import { buildPatientRecommendations, recommendationKnowledgeSummary, type PatientKnowledgeGraph } from "./lib/patientRecommendations";
+import { buildPatientRecommendations, type PatientKnowledgeGraph } from "./lib/patientRecommendations";
 import { loadPatientKnowledgeGraph } from "./lib/patientKnowledgeGraph";
 import { listPredictionResults } from "./lib/predictionResults";
 import type { GlucoseForecast } from "./lib/forecast";
@@ -72,7 +71,7 @@ function Workspace({
       typeof window !== "undefined"
         ? localStorage.getItem("dt_patient_active_page")
         : null;
-    return (saved as NavigationModule) || "patient_home";
+    return saved === "patient_recommendations" ? "patient_home" : (saved as NavigationModule) || "patient_home";
   });
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedId, setSelectedId] = useState<string>(() => {
@@ -131,6 +130,19 @@ function Workspace({
       revision.current++;
     };
   }, [refresh]);
+  useEffect(() => {
+    const refreshWhenActive = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const timer = window.setInterval(refreshWhenActive, 60_000);
+    window.addEventListener("focus", refreshWhenActive);
+    document.addEventListener("visibilitychange", refreshWhenActive);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshWhenActive);
+      document.removeEventListener("visibilitychange", refreshWhenActive);
+    };
+  }, [refresh]);
   const patient = patients.find((p) => p.id === selectedId);
   const [patientRightSidebarOpen, setPatientRightSidebarOpen] = useState(true);
   const [digitalTwinInitialTab, setDigitalTwinInitialTab] = useState<"forecast" | "events">("forecast");
@@ -156,7 +168,7 @@ function Workspace({
       .then(graph => { if (!cancelled) setPatientKnowledgeGraph(graph); })
       .catch(() => { if (!cancelled) setPatientKnowledgeGraph(null); });
     return () => { cancelled = true; controller.abort(); };
-  }, [patient?.id, patient?.condition, refresh]);
+  }, [patient?.id, patient?.condition, loadedAt, refresh]);
 
   const personalizedRecommendations = useMemo(() => patient ? buildPatientRecommendations({
     patient,
@@ -166,7 +178,7 @@ function Workspace({
   }) : [], [patient, latestForecast, forecastSavedAt, patientKnowledgeGraph]);
   useEffect(() => {
     setRecommendationsUpdatedAt(new Date().toLocaleString());
-  }, [patient?.id, latestForecast, patientKnowledgeGraph]);
+  }, [patient, latestForecast, patientKnowledgeGraph, forecastSavedAt]);
   const handleForecastUpdate = useCallback((forecast: GlucoseForecast | null, updatedAt: string | null) => {
     setLatestForecast(forecast);
     setForecastSavedAt(updatedAt);
@@ -418,15 +430,6 @@ function Workspace({
                 page,
               ) && <RecordedReport patient={patient} />}
               {page === "patient_lab_results" && <LabResultsView key={patient.id} patient={patient} />}
-              {page === "patient_recommendations" && (
-                <PersonalizedRecommendationsView
-                  recommendations={personalizedRecommendations}
-                  knowledge={recommendationKnowledgeSummary(patientKnowledgeGraph)}
-                  updatedAt={recommendationsUpdatedAt}
-                  onOpenHealth={() => navigate("patient_monitoring")}
-                  onOpenWhatIf={() => { setDigitalTwinInitialTab("events"); navigate("patient_digital_twin"); }}
-                />
-              )}
             </>
           )}
           </ErrorBoundary>
@@ -449,6 +452,7 @@ function Workspace({
               patientId={patient?.id}
               recommendations={personalizedRecommendations}
               recommendationMode="personalized"
+              recommendationsUpdatedAt={recommendationsUpdatedAt}
               canViewKnowledgeGraph={canViewKnowledgeGraph}
               onNavigate={navigate}
               isOpen={patientRightSidebarOpen}

@@ -28,12 +28,18 @@ import type { Patient, NavigationModule } from "../types";
 import type { ClinicalRecommendation } from "../data/knowledgeGraphDemoData";
 
 export type SidebarTab = "recommendations" | "knowledge_graph";
+type SidebarRecommendation = ClinicalRecommendation & {
+  timing?: string;
+  basis?: string[];
+  knowledgeLinks?: string[];
+};
 
 interface PatientRightSidebarProps {
   patient: Patient | null;
   patientId?: string;
-  recommendations?: ClinicalRecommendation[];
+  recommendations?: SidebarRecommendation[];
   recommendationMode?: "care_team" | "personalized";
+  recommendationsUpdatedAt?: string;
   canViewKnowledgeGraph?: boolean;
   onNavigate?: (module: NavigationModule) => void;
   isOpen?: boolean;
@@ -87,6 +93,7 @@ export function PatientRightSidebar({
   patientId,
   recommendations: suppliedRecommendations = [],
   recommendationMode = "care_team",
+  recommendationsUpdatedAt,
   canViewKnowledgeGraph = false,
   onNavigate,
   isOpen = true,
@@ -415,12 +422,12 @@ export function PatientRightSidebar({
                   ? "My Recommendations"
                   : activeTab === "knowledge_graph"
                   ? "Clinical Knowledge Graph"
-                  : "Patient Recommendations"}
+                  : recommendationMode === "personalized" ? "Recommendations & Knowledge Graph" : "Patient Recommendations"}
               </h2>
               <p className="text-[10px] font-medium text-slate-500 truncate">
                 {!canViewKnowledgeGraph
                   ? recommendationMode === "personalized" ? "Live health-data suggestions" : "Doctor-Approved Guidance"
-                  : "Clinician & Patient Workspace"}
+                  : recommendationMode === "personalized" ? "Health data, Digital Twin & reviewed graph context" : "Clinician & Patient Workspace"}
               </p>
             </div>
           </div>
@@ -488,6 +495,7 @@ export function PatientRightSidebar({
                   {filteredRecommendations.length} of {recommendations.length} {recommendations.length === 1 ? "item" : "items"}
                 </span>
               </div>
+              {recommendationMode === "personalized" && recommendationsUpdatedAt && <p className="-mt-1 text-[10px] text-slate-400">Last recalculated {recommendationsUpdatedAt}</p>}
 
               {/* Search input if multiple recommendations */}
               {recommendations.length > 2 && (
@@ -569,10 +577,12 @@ export function PatientRightSidebar({
                         {rec.patientMessage}
                       </p>
 
-                      {isExpanded && rec.rationale && (
+                      {isExpanded && (rec.rationale || rec.timing || rec.basis?.length || rec.knowledgeLinks?.length) && (
                         <div className="mt-2.5 rounded-xl border border-slate-200/80 bg-white p-2.5 text-[11px] leading-relaxed text-slate-600">
-                          <p className="font-semibold text-slate-700">{recommendationMode === "personalized" ? "Why it is suggested:" : "Clinical rationale:"}</p>
-                          <p className="mt-0.5 text-slate-500">{rec.rationale}</p>
+                          {rec.timing && <><p className="font-semibold text-slate-700">When:</p><p className="mt-0.5 text-slate-500">{rec.timing}</p></>}
+                          {rec.rationale && <><p className="mt-1.5 font-semibold text-slate-700">{recommendationMode === "personalized" ? "Why it is suggested:" : "Clinical rationale:"}</p><p className="mt-0.5 text-slate-500">{rec.rationale}</p></>}
+                          {!!rec.basis?.length && <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-slate-500">{rec.basis.map((item, index) => <li key={`${rec.id}-basis-${index}`}>{item}</li>)}</ul>}
+                          {!!rec.knowledgeLinks?.length && <p className="mt-1.5 text-purple-700">Related to {rec.knowledgeLinks.length} reviewed Knowledge Graph relationship{rec.knowledgeLinks.length === 1 ? "" : "s"}.</p>}
                           {rec.priority && (
                             <p className="mt-1 text-[10px] font-medium text-teal-700">
                               Priority: {rec.priority}

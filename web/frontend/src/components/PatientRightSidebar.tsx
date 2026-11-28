@@ -33,6 +33,7 @@ interface PatientRightSidebarProps {
   patient: Patient | null;
   patientId?: string;
   recommendations?: ClinicalRecommendation[];
+  recommendationMode?: "care_team" | "personalized";
   canViewKnowledgeGraph?: boolean;
   onNavigate?: (module: NavigationModule) => void;
   isOpen?: boolean;
@@ -85,6 +86,7 @@ export function PatientRightSidebar({
   patient,
   patientId,
   recommendations: suppliedRecommendations = [],
+  recommendationMode = "care_team",
   canViewKnowledgeGraph = false,
   onNavigate,
   isOpen = true,
@@ -417,7 +419,7 @@ export function PatientRightSidebar({
               </h2>
               <p className="text-[10px] font-medium text-slate-500 truncate">
                 {!canViewKnowledgeGraph
-                  ? "Doctor-Approved Guidance"
+                  ? recommendationMode === "personalized" ? "Live health-data suggestions" : "Doctor-Approved Guidance"
                   : "Clinician & Patient Workspace"}
               </p>
             </div>
@@ -479,8 +481,8 @@ export function PatientRightSidebar({
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
                 <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
-                  <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />
-                  Approved by Care Team
+                  {recommendationMode === "personalized" ? <Sparkles className="h-3.5 w-3.5 text-teal-600" /> : <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />}
+                  {recommendationMode === "personalized" ? "Updated from your data" : "Approved by Care Team"}
                 </span>
                 <span className="text-[11px] font-medium text-slate-400">
                   {filteredRecommendations.length} of {recommendations.length} {recommendations.length === 1 ? "item" : "items"}
@@ -555,8 +557,8 @@ export function PatientRightSidebar({
                           {rec.category || "Clinical"}
                         </span>
                         <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
-                          <CheckCircle2 className="h-3 w-3" />
-                          Approved
+                          {recommendationMode === "personalized" ? <Sparkles className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
+                          {recommendationMode === "personalized" ? "Data-based" : "Approved"}
                         </span>
                       </div>
 
@@ -569,7 +571,7 @@ export function PatientRightSidebar({
 
                       {isExpanded && rec.rationale && (
                         <div className="mt-2.5 rounded-xl border border-slate-200/80 bg-white p-2.5 text-[11px] leading-relaxed text-slate-600">
-                          <p className="font-semibold text-slate-700">Clinical rationale:</p>
+                          <p className="font-semibold text-slate-700">{recommendationMode === "personalized" ? "Why it is suggested:" : "Clinical rationale:"}</p>
                           <p className="mt-0.5 text-slate-500">{rec.rationale}</p>
                           {rec.priority && (
                             <p className="mt-1 text-[10px] font-medium text-teal-700">
@@ -580,7 +582,7 @@ export function PatientRightSidebar({
                       )}
 
                       <div className="mt-3 flex items-center justify-between border-t border-teal-100/60 pt-2 text-[10px] text-slate-400">
-                        <span>Shared by your care team</span>
+                        <span>{recommendationMode === "personalized" ? "Updates with your forecast" : "Shared by your care team"}</span>
                         <button
                           type="button"
                           onClick={() => toggleRecExpand(rec.id)}

@@ -1,0 +1,312 @@
+{
+  "version": "conditional-v3-integrated-20261116",
+  "horizons_minutes": [
+    15,
+    30,
+    45,
+    60,
+    75,
+    90,
+    105,
+    120,
+    135,
+    150,
+    165,
+    180,
+    195,
+    210,
+    225,
+    240,
+    255,
+    270,
+    285,
+    300,
+    315,
+    330,
+    345,
+    360
+  ],
+  "models": [
+    {
+      "cohort": "ShanghaiT1DM",
+      "checkpoint": "models/evaluation/conditional_6h_20261116/ShanghaiT1DM/gru_future_event_decoder/checkpoint.pt",
+      "checkpoint_sha256": "88d57cc032747fb6a4ddebd8fb960da7ce44d68adb703714a53e42e8576b4360",
+      "test_metrics": {
+        "15": {
+          "mae_mg_dl": 8.374779210590905,
+          "rmse_mg_dl": 11.867004000559545,
+          "persistence_mae_mg_dl": 8.321593658730961,
+          "persistence_rmse_mg_dl": 11.871616109139019,
+          "mae_improvement_pct": -0.6391269994797406
+        },
+        "30": {
+          "mae_mg_dl": 15.938806533306877,
+          "rmse_mg_dl": 22.439414757787194,
+          "persistence_mae_mg_dl": 15.804143409678344,
+          "persistence_rmse_mg_dl": 22.435379794940964,
+          "mae_improvement_pct": -0.8520748017641134
+        },
+        "45": {
+          "mae_mg_dl": 22.420171025898036,
+          "rmse_mg_dl": 31.456353046066546,
+          "persistence_mae_mg_dl": 22.255936299155593,
+          "persistence_rmse_mg_dl": 31.44431172914881,
+          "mae_improvement_pct": -0.7379367218474374
+        },
+        "60": {
+          "mae_mg_dl": 28.074806756454002,
+          "rmse_mg_dl": 39.1598853556581,
+          "persistence_mae_mg_dl": 27.902629565559376,
+          "persistence_rmse_mg_dl": 39.12947200745064,
+          "mae_improvement_pct": -0.6170643898994621
+        },
+        "75": {
+          "mae_mg_dl": 33.079676745897274,
+          "rmse_mg_dl": 45.7790116662972,
+          "persistence_mae_mg_dl": 32.82023904504054,
+          "persistence_rmse_mg_dl": 45.71508343118578,
+          "mae_improvement_pct": -0.7904808386700034
+        },
+        "90": {
+          "mae_mg_dl": 37.457986845343235,
+          "rmse_mg_dl": 51.47393148609299,
+          "persistence_mae_mg_dl": 37.09721120198568,
+          "persistence_rmse_mg_dl": 51.36692014648449,
+          "mae_improvement_pct": -0.9725141908733155
+        },
+        "105": {
+          "mae_mg_dl": 41.196921135039915,
+          "rmse_mg_dl": 56.37053236735093,
+          "persistence_mae_mg_dl": 40.806693283020266,
+          "persistence_rmse_mg_dl": 56.23601666438764,
+          "mae_improvement_pct": -0.9562839343858901
+        },
+        "120": {
+          "mae_mg_dl": 44.533952075203416,
+          "rmse_mg_dl": 60.59483448378568,
+          "persistence_mae_mg_dl": 44.14709174167587,
+          "persistence_rmse_mg_dl": 60.43488223685192,
+          "mae_improvement_pct": -0.8762985697704266
+        },
+        "135": {
+          "mae_mg_dl": 47.524701292486306,
+          "rmse_mg_dl": 64.22259154710073,
+          "persistence_mae_mg_dl": 47.074422403160796,
+          "persistence_rmse_mg_dl": 64.02856892032055,
+          "mae_improvement_pct": -0.9565255744811354
+        },
+        "150": {
+          "mae_mg_dl": 50.21617247846181,
+          "rmse_mg_dl": 67.2995846102313,
+          "persistence_mae_mg_dl": 49.70772912682765,
+          "persistence_rmse_mg_dl": 67.06778122532745,
+          "mae_improvement_pct": -1.022865780765964
+        },
+        "165": {
+          "mae_mg_dl": 52.48958539722133,
+          "rmse_mg_dl": 69.86443853301458,
+          "persistence_mae_mg_dl": 52.01976104270256,
+          "persistence_rmse_mg_dl": 69.61250340575931,
+          "mae_improvement_pct": -0.9031651532060982
+        },
+        "180": {
+          "mae_mg_dl": 54.53061857692116,
+          "rmse_mg_dl": 72.01054163803282,
+          "persistence_mae_mg_dl": 54.090358612546886,
+          "persistence_rmse_mg_dl": 71.74177005366307,
+          "mae_improvement_pct": -0.8139342678939958
+        },
+        "195": {
+          "mae_mg_dl": 56.3533811196863,
+          "rmse_mg_dl": 73.83237611666063,
+          "persistence_mae_mg_dl": 55.89227087317235,
+          "persistence_rmse_mg_dl": 73.53908017056636,
+          "mae_improvement_pct": -0.8249982319742789
+        },
+        "210": {
+          "mae_mg_dl": 57.94969386066573,
+          "rmse_mg_dl": 75.41019920247562,
+          "persistence_mae_mg_dl": 57.47235064462203,
+          "persistence_rmse_mg_dl": 75.08963193800139,
+          "mae_improvement_pct": -0.8305614972934242
+        },
+        "225": {
+          "mae_mg_dl": 59.35825847914494,
+          "rmse_mg_dl": 76.79249532682609,
+          "persistence_mae_mg_dl": 58.89418336176777,
+          "persistence_rmse_mg_dl": 76.46308142280328,
+          "mae_improvement_pct": -0.787981241757795
+        },
+        "240": {
+          "mae_mg_dl": 60.652935125343355,
+          "rmse_mg_dl": 78.0421130074417,
+          "persistence_mae_mg_dl": 60.22326701697442,
+          "persistence_rmse_mg_dl": 77.70810918884908,
+          "mae_improvement_pct": -0.7134586508696563
+        },
+        "255": {
+          "mae_mg_dl": 61.80024626226539,
+          "rmse_mg_dl": 79.19410722142078,
+          "persistence_mae_mg_dl": 61.35155386247166,
+          "persistence_rmse_mg_dl": 78.84873401370729,
+          "mae_improvement_pct": -0.7313464314197108
+        },
+        "270": {
+          "mae_mg_dl": 62.9550412506063,
+          "rmse_mg_dl": 80.23340284702256,
+          "persistence_mae_mg_dl": 62.50852603887024,
+          "persistence_rmse_mg_dl": 79.87470139128706,
+          "mae_improvement_pct": -0.7143268927160473
+        },
+        "285": {
+          "mae_mg_dl": 64.07506065014033,
+          "rmse_mg_dl": 81.14032372140178,
+          "persistence_mae_mg_dl": 63.664063891123334,
+          "persistence_rmse_mg_dl": 80.78601760031266,
+          "mae_improvement_pct": -0.6455710394483646
+        },
+        "300": {
+          "mae_mg_dl": 65.12611568091242,
+          "rmse_mg_dl": 81.93704221065987,
+          "persistence_mae_mg_dl": 64.7411953210514,
+          "persistence_rmse_mg_dl": 81.59050636118273,
+          "mae_improvement_pct": -0.5945524452432399
+        },
+        "315": {
+          "mae_mg_dl": 66.03912106902793,
+          "rmse_mg_dl": 82.64522359381921,
+          "persistence_mae_mg_dl": 65.66820727851128,
+          "persistence_rmse_mg_dl": 82.29903894971986,
+          "mae_improvement_pct": -0.564830084280415
+        },
+        "330": {
+          "mae_mg_dl": 66.84308465296529,
+          "rmse_mg_dl": 83.28044198154352,
+          "persistence_mae_mg_dl": 66.46374514454389,
+          "persistence_rmse_mg_dl": 82.9312973738629,
+          "mae_improvement_pct": -0.5707465139023031
+        },
+        "345": {
+          "mae_mg_dl": 67.40302648860937,
+          "rmse_mg_dl": 83.86623553362838,
+          "persistence_mae_mg_dl": 67.04366540490868,
+          "persistence_rmse_mg_dl": 83.52906990033998,
+          "mae_improvement_pct": -0.5360104963389719
+        },
+        "360": {
+          "mae_mg_dl": 67.85206295889846,
+          "rmse_mg_dl": 84.4686059762207,
+          "persistence_mae_mg_dl": 67.51410361666129,
+          "persistence_rmse_mg_dl": 84.14692285613484,
+          "mae_improvement_pct": -0.5005759154503052
+        }
+      },
+      "version": "conditional-v3-6h-20261116"
+    },
+    {
+      "cohort": "ShanghaiT2DM",
+      "checkpoint": "models/evaluation/integrated_v3_20261116/checkpoint.pt",
+      "checkpoint_sha256": "19e1d6677890d84d316a66a06726b42334fabb379217fb4d5aa688997d96ea5b",
+      "test_metrics": {
+        "15": {
+          "mae_mg_dl": 5.900226268168195,
+          "persistence_mae_mg_dl": 6.679349899291992
+        },
+        "30": {
+          "mae_mg_dl": 10.626041551457792,
+          "persistence_mae_mg_dl": 12.30058765411377
+        },
+        "45": {
+          "mae_mg_dl": 14.276158565338816,
+          "persistence_mae_mg_dl": 16.861186981201172
+        },
+        "60": {
+          "mae_mg_dl": 17.256333179951955,
+          "persistence_mae_mg_dl": 20.790693283081055
+        },
+        "75": {
+          "mae_mg_dl": 19.76033922080153,
+          "persistence_mae_mg_dl": 24.220827102661133
+        },
+        "90": {
+          "mae_mg_dl": 21.835337343031473,
+          "persistence_mae_mg_dl": 27.226411819458008
+        },
+        "105": {
+          "mae_mg_dl": 23.56063036519646,
+          "persistence_mae_mg_dl": 29.840303421020508
+        },
+        "120": {
+          "mae_mg_dl": 24.967667632069922,
+          "persistence_mae_mg_dl": 32.10017395019531
+        },
+        "135": {
+          "mae_mg_dl": 26.114944759771845,
+          "persistence_mae_mg_dl": 33.99516296386719
+        },
+        "150": {
+          "mae_mg_dl": 27.0073002714512,
+          "persistence_mae_mg_dl": 35.53324508666992
+        },
+        "165": {
+          "mae_mg_dl": 27.694900927015947,
+          "persistence_mae_mg_dl": 36.754642486572266
+        },
+        "180": {
+          "mae_mg_dl": 28.242248176098045,
+          "persistence_mae_mg_dl": 37.67292404174805
+        },
+        "195": {
+          "mae_mg_dl": 28.68394097423139,
+          "persistence_mae_mg_dl": 38.366966247558594
+        },
+        "210": {
+          "mae_mg_dl": 29.022130225779094,
+          "persistence_mae_mg_dl": 38.880680084228516
+        },
+        "225": {
+          "mae_mg_dl": 29.278901993739993,
+          "persistence_mae_mg_dl": 39.22006607055664
+        },
+        "240": {
+          "mae_mg_dl": 29.5043718097314,
+          "persistence_mae_mg_dl": 39.4499397277832
+        },
+        "255": {
+          "mae_mg_dl": 29.68221034506847,
+          "persistence_mae_mg_dl": 39.646785736083984
+        },
+        "270": {
+          "mae_mg_dl": 29.809113599100108,
+          "persistence_mae_mg_dl": 39.847808837890625
+        },
+        "285": {
+          "mae_mg_dl": 29.909321260246976,
+          "persistence_mae_mg_dl": 40.04694366455078
+        },
+        "300": {
+          "mae_mg_dl": 30.024331062140508,
+          "persistence_mae_mg_dl": 40.2744140625
+        },
+        "315": {
+          "mae_mg_dl": 30.1537531173114,
+          "persistence_mae_mg_dl": 40.51063537597656
+        },
+        "330": {
+          "mae_mg_dl": 30.262078785005492,
+          "persistence_mae_mg_dl": 40.747276306152344
+        },
+        "345": {
+          "mae_mg_dl": 30.377809872091074,
+          "persistence_mae_mg_dl": 40.99302673339844
+        },
+        "360": {
+          "mae_mg_dl": 30.523926100930534,
+          "persistence_mae_mg_dl": 41.331642150878906
+        }
+      },
+      "version": "conditional-v3-integrated-20261116",
+      "architecture": "integrated-conditional-v3-gru"
+    }
+  ]
+}

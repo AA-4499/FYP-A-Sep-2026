@@ -55,9 +55,15 @@ function ReadoutProbe({
 export function PredictionChart({
   series,
   loading,
+  clockLabel = 'UTC',
+  markSamples = false,
+  forecastStart,
 }: {
   series: PredictionChartSeries[];
   loading: boolean;
+  clockLabel?: string;
+  markSamples?: boolean;
+  forecastStart?: string;
 }) {
   const id = useId().replace(/:/g, "");
   const [focused, setFocused] = useState(true),
@@ -137,8 +143,7 @@ export function PredictionChart({
                   strokeDasharray={item.key === "scenario" ? "5 3" : undefined}
                 />
               </svg>
-              {item.key === "scenario" ? "What-if" : "Baseline"}{" "}
-              {!modelOnly && item.range ? "average" : "estimate"}
+              {item.label}{item.range && !modelOnly ? " average" : ""}
             </span>
           ))}
           {hasRanges && !modelOnly && (
@@ -164,20 +169,20 @@ export function PredictionChart({
             aria-label="Fit forecast vertical range"
             aria-pressed={focused}
             onClick={() => setFocused((value) => !value)}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-medium text-black transition hover:bg-white hover:shadow-sm"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-medium text-black transition-colors hover:bg-white hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 active:scale-95 disabled:opacity-50"
           >
             <SlidersHorizontal size={12} />
             {focused ? "Show reference range" : "Fit forecast range"}
           </button>
         </div>
       </div>
-      <div className="mt-5 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-black">
-        <span>Glucose · mg/dL</span>
+      <div className="mt-5 flex items-center justify-between text-xs font-semibold text-slate-600">
+        <span>Glucose (mg/dL)</span>
         <span>
           {first
             ? new Date(first.timestamp).toISOString().slice(0, 10)
             : "Forecast"}{" "}
-          · UTC
+          ({clockLabel})
         </span>
       </div>
       <div
@@ -321,12 +326,15 @@ export function PredictionChart({
                 }}
               />
             ))}
+            {forecastStart && Number.isFinite(instant(forecastStart)) && (
+              <ReferenceLine x={instant(forecastStart)} stroke="#64748b" strokeDasharray="4 4" label={{ value: 'Forecast begins', position: 'insideTopLeft', fontSize: 10, fill: '#475569' }} />
+            )}
             {series.map((item) => (
               <Line
                 key={item.key}
                 type="linear"
                 dataKey={shown(item)}
-                name={`${item.key} average`}
+                name={item.label}
                 stroke={item.color}
                 strokeWidth={2.8}
                 strokeDasharray={item.key === "scenario" ? "7 4" : undefined}
@@ -335,9 +343,9 @@ export function PredictionChart({
                 activeDot={{ r: 5, stroke: "white", strokeWidth: 2 }}
                 dot={(props) => {
                   const row = props.payload as ChartRow | undefined;
-                  return row && row.timestamp === last?.timestamp ? (
+                  return row && typeof row[shown(item)] === 'number' && Number.isFinite(row[shown(item)]) && (markSamples || row.timestamp === last?.timestamp) ? (
                     <circle
-                      key={`${item.key}-end`}
+                      key={`${item.key}-${row.timestamp}`}
                       cx={props.cx}
                       cy={props.cy}
                       r={4}
@@ -372,12 +380,12 @@ export function PredictionChart({
           <div className="flex items-center gap-2 text-black">
             <MoveHorizontal size={14} />
             <div>
-              <p className="text-[10px] font-medium uppercase tracking-wide">
+              <p className="text-xs font-semibold text-slate-600">
                 {inspectTime !== null ? "Inspecting" : "Forecast end"}
               </p>
               <p className="mt-0.5 text-xs font-semibold text-black">
                 {clock(selected.timestamp)}{" "}
-                <span className="font-normal text-black">UTC</span>
+                <span className="font-normal text-black">{clockLabel}</span>
               </p>
             </div>
           </div>
@@ -389,18 +397,17 @@ export function PredictionChart({
               return (
                 <div key={item.key}>
                   <p className="text-[11px] text-black">
-                    {item.key === "scenario" ? "What-if" : "Baseline"}{" "}
-                    {!modelOnly && item.range ? "average" : "estimate"}
+                    {item.label}{item.range && !modelOnly ? " average" : ""}
                   </p>
                   <p className="mt-0.5 text-lg font-semibold tracking-tight">
-                    {typeof value === "number" ? value.toFixed(1) : "—"}
+                    {typeof value === "number" ? value.toFixed(1) : "N/A"}
                     <span className="ml-1 text-[10px] font-normal tracking-normal text-black">
                       mg/dL
                     </span>
                   </p>
                   {!modelOnly && bounds && (
                     <p className="mt-0.5 text-[10px] text-black">
-                      Range {bounds[0].toFixed(0)}–{bounds[1].toFixed(0)}
+                      Range {bounds[0].toFixed(0)}-{bounds[1].toFixed(0)}
                     </p>
                   )}
                 </div>

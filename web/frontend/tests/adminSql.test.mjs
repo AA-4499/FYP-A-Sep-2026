@@ -413,6 +413,14 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     ).catch((error) => { throw new Error(`doctor read: ${error.message}`); });
     assert.deepEqual(doctorRows.rows.map((row) => row['Patient Number']), ['PT-000001']);
 
+    // Reassignment takes effect for the same accounts without a role change.
+    await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(14)]);
+    const previousDoctor = await asAccount(10, tx => tx.query('select "Patient Number" from patient_summary'), {role:'doctor'});
+    const newDoctor = await asAccount(14, tx => tx.query('select "Patient Number" from patient_summary'), {role:'doctor'});
+    assert.deepEqual(previousDoctor.rows, []);
+    assert.deepEqual(newDoctor.rows.map(row => row['Patient Number']), ['PT-000001']);
+    await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(10)]);
+
     const adminRows = await asAccount(1, (tx) => tx.query('select "Patient Number" from patient_summary'), { role: 'admin' })
       .catch((error) => { throw new Error(`admin read: ${error.message}`); });
     assert.equal(adminRows.rows.length, 2);
@@ -434,6 +442,27 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     const anonRows = await asAnon((tx) => tx.query('select "Patient Number" from patient_summary'))
       .catch((error) => { throw new Error(`anon read: ${error.message}`); });
     assert.equal(anonRows.rows.length, 0);
+  });
+
+  await t.test('patient dashboard follows Admin doctor reassignment without exposing other patient profiles', async () => {
+    const read = (n, metadata = {}) => asAccount(n, async (tx) => asJson((await tx.query('select get_my_patient_dashboard() as data')).rows[0].data), metadata);
+    await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(10)]);
+    const assigned = await read(2);
+    assert.equal(assigned.profile.id, id(2));
+    assert.deepEqual(assigned.assigned_doctor, {id:id(10), full_name:(await profile(10)).full_name});
+    assert.equal(await read(3), null, 'Previously suspended Patient remains blocked');
+    await adminCall("select admin_set_account_status($1, 'active') as data", [id(3)]);
+    const other = await read(3);
+    assert.equal(other.profile.id, id(3));
+    assert.equal(other.summary['Patient Number'], 'PT-000002');
+    await adminCall("select admin_set_account_status($1, 'suspended') as data", [id(3)]);
+    await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(14)]);
+    assert.equal((await read(2)).assigned_doctor.id, id(14));
+    await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', null]);
+    assert.equal((await read(2)).assigned_doctor, null);
+    assert.equal(await read(10, {role:'doctor'}), null);
+    assert.equal(await read(10), null, 'Doctor cannot use Patient RPC by omitting a role claim');
+    await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(10)]);
   });
 
   await t.test('suspended patients receive an empty dashboard while active patients keep theirs', async () => {

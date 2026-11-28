@@ -1,22 +1,30 @@
 /** Clinical workspace. Database facts and research simulations have separate views. */
-import React, { useCallback, useEffect, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { PanelRightClose } from "lucide-react";
 import { LabResultsView } from "./components/LabResultsView";
 import { FontSizeSettings } from "./components/FontSizeSettings";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { AuthGateway } from "./components/AuthGateway";
 import { SupabaseConfigModal } from "./components/SupabaseConfigModal";
-import { PatientRecommendationsView } from "./components/PatientRecommendationsView";
 import { RiskSimulationView } from "./components/RiskSimulationView";
 import { PatientHomeView } from "./components/PatientHomeView";
+import { PatientRightSidebar } from "./components/PatientRightSidebar";
+import { createDemoRecommendations, type ClinicalRecommendation } from "./data/knowledgeGraphDemoData";
+import { buildPatientRecommendations, type PatientKnowledgeGraph } from "./lib/patientRecommendations";
+import { loadPatientKnowledgeGraph } from "./lib/patientKnowledgeGraph";
+import { listPredictionResults } from "./lib/predictionResults";
+import type { GlucoseForecast } from "./lib/forecast";
 import {
   CohortOverview,
   PatientRegistry,
   RecordedMonitoring,
   RecordedReport,
 } from "./components/ClinicalWorkspace";
-import { fetchSupabasePatients } from "./lib/supabase";
-import { fetchDoctorAssignedPatientIds } from "./lib/doctorAssignments";
+import { fetchSupabasePatients, getSupabaseClient, clearSupabasePatientCache } from "./lib/supabase";
+import { fetchDoctorAssignedPatientIds } from './lib/doctorAssignments';
+import { DEMO_PATIENTS } from "./data/patientsData";
 import type { NavigationModule, Patient, UserRole } from "./types";
 
 const KnowledgeGraphView = React.lazy(async () => ({
@@ -51,12 +59,26 @@ function Workspace({
   // AuthGateway routes verified admin accounts to AdminWorkspace.
   const canViewPredictions = !isPreview && initialRole === "doctor";
   const canViewKnowledgeGraph = !isPreview && initialRole === "doctor";
-  const [doctorPage, setDoctorPage] =
-    useState<NavigationModule>("doctor_overview");
-  const [patientPage, setPatientPage] =
-    useState<NavigationModule>("patient_home");
+  const [doctorPage, setDoctorPage] = useState<NavigationModule>(() => {
+    const saved =
+      typeof window !== "undefined"
+        ? localStorage.getItem("dt_doctor_active_page")
+        : null;
+    return (saved as NavigationModule) || "doctor_overview";
+  });
+  const [patientPage, setPatientPage] = useState<NavigationModule>(() => {
+    const saved =
+      typeof window !== "undefined"
+        ? localStorage.getItem("dt_patient_active_page")
+        : null;
+    return saved === "patient_recommendations" ? "patient_home" : (saved as NavigationModule) || "patient_home";
+  });
   const [patients, setPatients] = useState<Patient[]>([]);
-  const [selectedId, setSelectedId] = useState("");
+  const [selectedId, setSelectedId] = useState<string>(() => {
+    return typeof window !== "undefined"
+      ? localStorage.getItem("dt_selected_patient_id") || ""
+      : "";
+  });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [loadedAt, setLoadedAt] = useState("");
@@ -66,12 +88,14 @@ function Workspace({
     const request = ++revision.current;
     setLoading(true);
     setError("");
+    clearSupabasePatientCache();
     try {
-      const assignedIds =
-        initialRole === "doctor" && !isPreview
-          ? new Set(await fetchDoctorAssignedPatientIds())
-          : undefined;
-      const records = await fetchSupabasePatients(assignedIds);
+      const assignedIds = initialRole === 'doctor' && !isPreview
+        ? new Set(await fetchDoctorAssignedPatientIds(getSupabaseClient())) : undefined;
+      let records = await fetchSupabasePatients(assignedIds);
+      if (records.length === 0 && isPreview) {
+        records = DEMO_PATIENTS;
+      }
       if (request !== revision.current) return;
       setPatients(records);
       setSelectedId((previous) =>
@@ -82,38 +106,120 @@ function Workspace({
       setLoadedAt(new Date().toLocaleTimeString());
     } catch (failure) {
       if (request !== revision.current) return;
-      setPatients([]);
-      setSelectedId("");
-      setError(
-        failure instanceof Error
-          ? failure.message
-          : "Unable to load clinical records.",
-      );
+      if (isPreview) {
+        setPatients(DEMO_PATIENTS);
+        setSelectedId((previous) =>
+          DEMO_PATIENTS.some((p) => p.id === previous)
+            ? previous
+            : (DEMO_PATIENTS[0]?.id ?? ""),
+        );
+        setLoadedAt(new Date().toLocaleTimeString());
+        setError("");
+      } else {
+        setPatients([]);
+        setSelectedId("");
+        setError(failure instanceof Error ? failure.message : "Unable to load clinical records.");
+      }
     } finally {
       if (request === revision.current) setLoading(false);
     }
-  }, []);
+  }, [initialRole, isPreview]);
   useEffect(() => {
     void refresh();
     return () => {
       revision.current++;
     };
   }, [refresh]);
+  useEffect(() => {
+    const refreshWhenActive = () => {
+      if (document.visibilityState === "visible") void refresh();
+    };
+    const timer = window.setInterval(refreshWhenActive, 60_000);
+    window.addEventListener("focus", refreshWhenActive);
+    document.addEventListener("visibilitychange", refreshWhenActive);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener("focus", refreshWhenActive);
+      document.removeEventListener("visibilitychange", refreshWhenActive);
+    };
+  }, [refresh]);
   const patient = patients.find((p) => p.id === selectedId);
+  const [patientRightSidebarOpen, setPatientRightSidebarOpen] = useState(true);
+  const [digitalTwinInitialTab, setDigitalTwinInitialTab] = useState<"forecast" | "events">("forecast");
+  const [latestForecast, setLatestForecast] = useState<GlucoseForecast | null>(null);
+  const [forecastSavedAt, setForecastSavedAt] = useState<string | null>(null);
+  const [patientKnowledgeGraph, setPatientKnowledgeGraph] = useState<PatientKnowledgeGraph | null>(null);
+  const [recommendationsUpdatedAt, setRecommendationsUpdatedAt] = useState(() => new Date().toLocaleString());
+
+  useEffect(() => {
+    let cancelled = false;
+    setLatestForecast(null);
+    setForecastSavedAt(null);
+    setPatientKnowledgeGraph(null);
+    if (!patient) return () => { cancelled = true; };
+    void listPredictionResults(patient.id, 0).then(rows => {
+      if (cancelled || !rows[0]) return;
+      const saved = rows[0];
+      setLatestForecast(saved.scenario ? { ...saved.output, ...saved.scenario } : saved.output);
+      setForecastSavedAt(saved.created_at);
+    }).catch(() => { /* Recorded-data recommendations remain available without saved predictions. */ });
+    const controller = new AbortController();
+    void loadPatientKnowledgeGraph(patient, controller.signal)
+      .then(graph => { if (!cancelled) setPatientKnowledgeGraph(graph); })
+      .catch(() => { if (!cancelled) setPatientKnowledgeGraph(null); });
+    return () => { cancelled = true; controller.abort(); };
+  }, [patient?.id, patient?.condition, loadedAt, refresh]);
+
+  const personalizedRecommendations = useMemo(() => patient ? buildPatientRecommendations({
+    patient,
+    forecast: latestForecast,
+    forecastSavedAt,
+    knowledgeGraph: patientKnowledgeGraph,
+  }) : [], [patient, latestForecast, forecastSavedAt, patientKnowledgeGraph]);
+  useEffect(() => {
+    setRecommendationsUpdatedAt(new Date().toLocaleString());
+  }, [patient, latestForecast, patientKnowledgeGraph, forecastSavedAt]);
+  const handleForecastUpdate = useCallback((forecast: GlucoseForecast | null, updatedAt: string | null) => {
+    setLatestForecast(forecast);
+    setForecastSavedAt(updatedAt);
+  }, []);
+
+  const patientRecommendations = useMemo(() => {
+    if (!patient?.id) return [];
+    if (isPreview) {
+      return createDemoRecommendations(patient.id).map((item) => ({
+        ...item,
+        status: "published" as const,
+        publishedAt: new Date().toISOString(),
+      }));
+    }
+    return [];
+  }, [patient?.id, isPreview]);
+
   const openPatient = (id: string) => {
     setSelectedId(id);
+    if (typeof window !== "undefined") {
+      localStorage.setItem("dt_selected_patient_id", id);
+    }
     setMode("patient");
     setPatientPage("patient_home");
   };
   const navigate = (page: NavigationModule) => {
-    if (["doctor_monitoring", "doctor_knowledge_graph"].includes(page)) return;
+    if (page === "doctor_monitoring") return;
+    if (page === "doctor_knowledge_graph" && !canViewKnowledgeGraph) return;
     if (page === "patient_knowledge_graph" && !canViewKnowledgeGraph) return;
     if (page.startsWith("doctor_")) {
       setMode("doctor");
       setDoctorPage(page);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("dt_doctor_active_page", page);
+      }
     } else {
       setMode("patient");
       setPatientPage(page);
+      if (typeof window !== "undefined") {
+        localStorage.setItem("dt_patient_active_page", page);
+      }
     }
   };
   const backToDoctor = () => {
@@ -124,8 +230,8 @@ function Workspace({
   const settings = page === "doctor_settings" || page === "patient_settings";
   const overview = page === "doctor_overview";
   return (
-    <div className="min-h-screen bg-[#f5f8f8] p-3 font-sans text-slate-900 sm:p-5 lg:p-7">
-      <div className="mx-auto flex max-w-[1500px] flex-col items-start gap-5 lg:flex-row lg:gap-6">
+    <div className="min-h-screen bg-slate-50 p-3 font-sans text-slate-900 sm:p-5 lg:p-7">
+      <div className="mx-auto flex max-w-[1700px] flex-col items-start gap-5 lg:flex-row lg:gap-6">
         <Sidebar
           mode={mode}
           activeModule={page}
@@ -141,6 +247,7 @@ function Workspace({
             currentPatient={patient}
             patientsList={patients}
             isSupabaseConnected={!!loadedAt && !error}
+            isLoadingDatabase={loading}
             onSelectPatient={openPatient}
             showPatientSearch={!overview && page !== "doctor_patients"}
             onSwitchMode={(next) => {
@@ -152,13 +259,14 @@ function Workspace({
             isDemo={isPreview}
             onOpenSupabaseModal={() => setConnectionOpen(true)}
           />
+          <ErrorBoundary key={page}>
           <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-500">
             <span>
               {loading
                 ? "Loading clinical records…"
                 : error
                   ? "Database records unavailable"
-                  : `${patients.length} accessible records`}
+                  : initialRole === 'doctor' && !isPreview ? `${patients.length} patients assigned by Admin` : `${patients.length} accessible records`}
               {isPreview ? " · Preview" : ""}
             </span>
             <button
@@ -200,7 +308,7 @@ function Workspace({
               {error}
             </div>
           )}
-          {!patient && !overview && !settings && page !== "doctor_knowledge_graph" && (
+          {!patient && !overview && !settings && page !== "doctor_knowledge_graph" && page !== "patient_knowledge_graph" && (
             <section
               role="status"
               className="rounded-3xl border border-slate-200 bg-white p-8"
@@ -225,7 +333,7 @@ function Workspace({
               onOpen={openPatient}
             />
           )}
-          {page === "doctor_knowledge_graph" && (
+          {page === "doctor_knowledge_graph" && canViewKnowledgeGraph && (
             <React.Suspense
               fallback={
                 <section role="status" className="rounded-2xl bg-white p-6 text-sm text-slate-500">
@@ -266,11 +374,16 @@ function Workspace({
                 <div>
                   <dt className="text-slate-400">Data provenance</dt>
                   <dd className="mt-2 font-semibold">
-                    Measured · calculated · predicted · simulated
+                    Measured, calculated, predicted, simulated
                   </dd>
                 </div>
               </dl>
             </section>
+          )}
+          {page === "patient_knowledge_graph" && canViewKnowledgeGraph && (
+            <React.Suspense fallback={<section role="status" className="rounded-2xl bg-white p-6 text-sm text-slate-500">Loading Knowledge Graph…</section>}>
+              <KnowledgeGraphView patients={patients} patientId={selectedId} onSelectPatient={setSelectedId} onPreviewPatientView={() => openPatient(selectedId)} />
+            </React.Suspense>
           )}
           {patient && (
             <>
@@ -286,7 +399,7 @@ function Workspace({
                 <PatientHomeView
                   patient={patient}
                   onNavigate={navigate}
-                  sharedRecommendations={[]}
+                  sharedRecommendations={patientRecommendations}
                   canViewPredictions={canViewPredictions}
                 />
               )}
@@ -309,40 +422,44 @@ function Workspace({
                   patient={patient}
                   canViewPhysiology={!isPreview && initialRole === "doctor"}
                   onNavigate={navigate}
+                  initialTab={digitalTwinInitialTab}
+                  onForecastUpdate={handleForecastUpdate}
                 />
-              )}
-              {page === "patient_knowledge_graph" && canViewKnowledgeGraph && (
-                <React.Suspense
-                  fallback={
-                    <section
-                      role="status"
-                      className="rounded-2xl bg-white p-6 text-sm text-slate-500"
-                    >
-                      Loading knowledge graph...
-                    </section>
-                  }
-                >
-                  <KnowledgeGraphView
-                    key={patient.id}
-                    patients={patients}
-                    patientId={patient.id}
-                    onSelectPatient={setSelectedId}
-                    onPreviewPatientView={() => openPatient(patient.id)}
-                  />
-                </React.Suspense>
               )}
               {["doctor_reports", "patient_reports", "reports"].includes(
                 page,
               ) && <RecordedReport patient={patient} />}
-              {page === "patient_lab_results" && <LabResultsView key={patient.id} patientId={patient.id} />}
-              {page === "patient_recommendations" && (
-                <PatientRecommendationsView
-                  recommendations={[]}
-                />
-              )}
+              {page === "patient_lab_results" && <LabResultsView key={patient.id} patient={patient} />}
             </>
           )}
+          </ErrorBoundary>
         </main>
+        {mode === "patient" && (
+          !patientRightSidebarOpen ? (
+            <div className="sticky top-5 shrink-0 hidden lg:block">
+              <button
+                type="button"
+                onClick={() => setPatientRightSidebarOpen(true)}
+                aria-label="Show right sidebar"
+                className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 shadow-2xs transition"
+              >
+                <PanelRightClose size={18} className="rotate-180" />
+              </button>
+            </div>
+          ) : (
+            <PatientRightSidebar
+              patient={patient || null}
+              patientId={patient?.id}
+              recommendations={personalizedRecommendations}
+              recommendationMode="personalized"
+              recommendationsUpdatedAt={recommendationsUpdatedAt}
+              canViewKnowledgeGraph={canViewKnowledgeGraph}
+              onNavigate={navigate}
+              isOpen={patientRightSidebarOpen}
+              onClose={() => setPatientRightSidebarOpen(false)}
+            />
+          )
+        )}
       </div>
       <SupabaseConfigModal
         isOpen={connectionOpen}

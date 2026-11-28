@@ -76,8 +76,8 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs animate-fadeIn">
-      <div className="bg-white rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-2xl border border-slate-200/90 space-y-6">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/40 motion-safe:animate-fadeIn">
+      <div className="bg-clinical-surface rounded-3xl max-w-lg w-full p-6 sm:p-8 shadow-clinical-modal border border-clinical-border space-y-6">
         {/* Header */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-4">
           <div className="flex items-center gap-3">
@@ -167,7 +167,7 @@ export const SupabaseConfigModal: React.FC<SupabaseConfigModalProps> = ({
                 {testResult.count === 0 && (
                   <div className="mt-2.5 p-2.5 bg-amber-50 border border-amber-200 rounded-lg text-amber-900 text-[11px] space-y-1.5 text-left">
                     <strong className="block text-amber-950 font-bold">
-                      💡 Why does it show 0 rows when your table has data?
+                      Why does it show 0 rows when your table has data?
                     </strong>
                     <p className="text-[11px] leading-relaxed">
                       In Supabase, Row Level Security (RLS) restricts public API access by default. Run this in your{' '}

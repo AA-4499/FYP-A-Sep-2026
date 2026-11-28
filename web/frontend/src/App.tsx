@@ -8,11 +8,15 @@ import { Sidebar } from "./components/Sidebar";
 import { TopBar } from "./components/TopBar";
 import { AuthGateway } from "./components/AuthGateway";
 import { SupabaseConfigModal } from "./components/SupabaseConfigModal";
-import { PatientRecommendationsView } from "./components/PatientRecommendationsView";
+import { PersonalizedRecommendationsView } from "./components/PersonalizedRecommendationsView";
 import { RiskSimulationView } from "./components/RiskSimulationView";
 import { PatientHomeView } from "./components/PatientHomeView";
 import { PatientRightSidebar } from "./components/PatientRightSidebar";
 import { createDemoRecommendations, type ClinicalRecommendation } from "./data/knowledgeGraphDemoData";
+import { buildPatientRecommendations, recommendationKnowledgeSummary, type PatientKnowledgeGraph } from "./lib/patientRecommendations";
+import { loadPatientKnowledgeGraph } from "./lib/patientKnowledgeGraph";
+import { listPredictionResults } from "./lib/predictionResults";
+import type { GlucoseForecast } from "./lib/forecast";
 import {
   CohortOverview,
   PatientRegistry,
@@ -129,6 +133,44 @@ function Workspace({
   }, [refresh]);
   const patient = patients.find((p) => p.id === selectedId);
   const [patientRightSidebarOpen, setPatientRightSidebarOpen] = useState(true);
+  const [digitalTwinInitialTab, setDigitalTwinInitialTab] = useState<"forecast" | "events">("forecast");
+  const [latestForecast, setLatestForecast] = useState<GlucoseForecast | null>(null);
+  const [forecastSavedAt, setForecastSavedAt] = useState<string | null>(null);
+  const [patientKnowledgeGraph, setPatientKnowledgeGraph] = useState<PatientKnowledgeGraph | null>(null);
+  const [recommendationsUpdatedAt, setRecommendationsUpdatedAt] = useState(() => new Date().toLocaleString());
+
+  useEffect(() => {
+    let cancelled = false;
+    setLatestForecast(null);
+    setForecastSavedAt(null);
+    setPatientKnowledgeGraph(null);
+    if (!patient) return () => { cancelled = true; };
+    void listPredictionResults(patient.id, 0).then(rows => {
+      if (cancelled || !rows[0]) return;
+      const saved = rows[0];
+      setLatestForecast(saved.scenario ? { ...saved.output, ...saved.scenario } : saved.output);
+      setForecastSavedAt(saved.created_at);
+    }).catch(() => { /* Recorded-data recommendations remain available without saved predictions. */ });
+    const controller = new AbortController();
+    void loadPatientKnowledgeGraph(patient, controller.signal)
+      .then(graph => { if (!cancelled) setPatientKnowledgeGraph(graph); })
+      .catch(() => { if (!cancelled) setPatientKnowledgeGraph(null); });
+    return () => { cancelled = true; controller.abort(); };
+  }, [patient?.id, patient?.condition, refresh]);
+
+  const personalizedRecommendations = useMemo(() => patient ? buildPatientRecommendations({
+    patient,
+    forecast: latestForecast,
+    forecastSavedAt,
+    knowledgeGraph: patientKnowledgeGraph,
+  }) : [], [patient, latestForecast, forecastSavedAt, patientKnowledgeGraph]);
+  useEffect(() => {
+    setRecommendationsUpdatedAt(new Date().toLocaleString());
+  }, [patient?.id, latestForecast, patientKnowledgeGraph]);
+  const handleForecastUpdate = useCallback((forecast: GlucoseForecast | null, updatedAt: string | null) => {
+    setLatestForecast(forecast);
+    setForecastSavedAt(updatedAt);
+  }, []);
 
   const patientRecommendations = useMemo(() => {
     if (!patient?.id) return [];
@@ -368,6 +410,8 @@ function Workspace({
                   patient={patient}
                   canViewPhysiology={!isPreview && initialRole === "doctor"}
                   onNavigate={navigate}
+                  initialTab={digitalTwinInitialTab}
+                  onForecastUpdate={handleForecastUpdate}
                 />
               )}
               {["doctor_reports", "patient_reports", "reports"].includes(
@@ -375,8 +419,12 @@ function Workspace({
               ) && <RecordedReport patient={patient} />}
               {page === "patient_lab_results" && <LabResultsView key={patient.id} patient={patient} />}
               {page === "patient_recommendations" && (
-                <PatientRecommendationsView
-                  recommendations={patientRecommendations}
+                <PersonalizedRecommendationsView
+                  recommendations={personalizedRecommendations}
+                  knowledge={recommendationKnowledgeSummary(patientKnowledgeGraph)}
+                  updatedAt={recommendationsUpdatedAt}
+                  onOpenHealth={() => navigate("patient_monitoring")}
+                  onOpenWhatIf={() => { setDigitalTwinInitialTab("events"); navigate("patient_digital_twin"); }}
                 />
               )}
             </>
@@ -399,7 +447,8 @@ function Workspace({
             <PatientRightSidebar
               patient={patient || null}
               patientId={patient?.id}
-              recommendations={patientRecommendations}
+              recommendations={personalizedRecommendations}
+              recommendationMode="personalized"
               canViewKnowledgeGraph={canViewKnowledgeGraph}
               onNavigate={navigate}
               isOpen={patientRightSidebarOpen}

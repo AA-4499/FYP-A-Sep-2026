@@ -131,7 +131,7 @@ test('single-model simulator runs the real worker, saves all events and clears e
  let chart=tree.root.findByType('prediction-chart');assert.equal(chart.props.series.length,2);assert.equal(chart.props.series[1].points.length,25);
  assert.notEqual(chart.props.series[1].points[24].value,chart.props.series[0].points[24].value);
  act(()=>tree.root.findByType('interval-control').props.onChange(30));assert.equal(tree.root.findByType('prediction-chart').props.series[1].points.length,13);
- const save=()=>tree.root.findAllByType('button').find(b=>b.children.includes('Save to lab results'));
+ const save=()=>tree.root.findAllByType('button').find(b=>b.children.includes('Save to prediction history'));
  await act(async()=>{await save().props.onClick();});
  assert.equal(saved[0].output.model_sha256,model.checkpoint_sha256);assert.equal(saved[0].output.model_family,'conditional-v3');
  assert.equal(saved[0].output.plans.scenario.events.length,3);assert.match(saved[0].event_summary,/114.0 MET-min/);assert.match(saved[0].event_summary,/2 U rapid bolus/);

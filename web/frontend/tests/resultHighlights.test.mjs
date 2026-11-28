@@ -41,7 +41,7 @@ test('24 trained points keep identity, exposure and event assumptions in saved f
 });
 test('saved results use selection and keep explanations collapsed',()=>{
  const page=readFileSync(new URL('../src/components/LabResultsView.tsx',import.meta.url),'utf8');
- assert.ok(page.includes('Select a saved result'));
+ assert.ok(page.includes('Select a saved prediction'));
  assert.ok(page.includes('selected-saved-result'));
  assert.ok(page.includes('Explanation, saved inputs'));
  assert.equal(/<details[^>]*\bopen[\s=>]/.test(page),false);

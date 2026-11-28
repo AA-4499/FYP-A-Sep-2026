@@ -1,13 +1,17 @@
+import { ActivityPicker } from "./ActivityPicker";
+import { InsulinPicker } from "./InsulinPicker";
 import { FoodCompositionPicker } from "./FoodCompositionPicker";
 import { foodCarbohydrate } from "../lib/scenario";
+import type {FoodReference} from '../lib/foodComposition';
 import React, { useState } from "react";
-import { Plus, Trash2, CalendarClock, ChevronDown } from "lucide-react";
+import { Plus, Trash2, CalendarClock, ChevronDown, Utensils, Syringe, Footprints } from "lucide-react";
 import {
   clockInput,
   compileScenario,
   cookedRiceCarbohydrate,
   cookedRiceReferenceUrl,
   eventNames,
+  eventTimeBounds,
   recordTime,
   type ScenarioDraft,
   type ScenarioKind,
@@ -33,12 +37,25 @@ export function ScenarioBuilder({
   disabled?: boolean;
   onRun: (events: ReturnType<typeof compileScenario>) => boolean | void | Promise<boolean | void>;
   onReset: () => void;
-  engine?: 'physiology' | 'conditional';
+  engine?: 'physiology' | 'conditional' | 'auxiliary' | 'integrated';
   allowedKinds?: ScenarioKind[];
 }) {
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState("");
+  const [limitToChart,setLimitToChart]=useState<Record<string,boolean>>({});
   const origin = start ? recordTime(start) : NaN;
+  const boundsFor=(row:ScenarioDraft)=>eventTimeBounds(start||'',hours,row.kind,row.amount,engine);
+  const outsideChart=(row:ScenarioDraft)=>{
+    const bounds=boundsFor(row);
+    return !!row.at&&!!bounds.min&&(row.at<bounds.min||row.at>bounds.max);
+  };
+  const hasOutsideTime=value.some(outsideChart);
+  const referenceMacros=(reference:FoodReference|undefined,grams:number)=>{
+    const values=[reference?.protein_per_100g,reference?.fat_per_100g,reference?.fiber_per_100g];
+    return ['auxiliary','integrated'].includes(engine)&&values.every(v=>typeof v==='number'&&Number.isFinite(v))
+      ? {protein:String(Number((values[0]!*grams/100).toFixed(1))),fat:String(Number((values[1]!*grams/100).toFixed(1))),fiber:String(Number((values[2]!*grams/100).toFixed(1)))}
+      : {protein:'',fat:'',fiber:''};
+  };
   const patch = (id: string, update: Partial<ScenarioDraft>) => {
     onChange(
       value.map((row) => {
@@ -48,11 +65,11 @@ export function ScenarioBuilder({
           next.kind === "meal" &&
           next.carbohydrateSource === "usda-cooked-white-rice"
         ) {
-          const estimate = cookedRiceCarbohydrate(Number(next.amount), engine === 'conditional' ? 'total' : 'available');
+          const estimate = cookedRiceCarbohydrate(Number(next.amount), engine !== 'physiology' ? 'total' : 'available');
           next.carbohydrate = estimate === null ? "" : String(estimate);
         }
         if (next.kind === "meal" && next.carbohydrateSource === "food-composition") {
-          const estimate = foodCarbohydrate(next.foodReference, Number(next.amount), engine);
+          const estimate = foodCarbohydrate(next.foodReference, Number(next.amount), engine === 'physiology' ? 'physiology' : 'conditional');
           next.carbohydrate = estimate === null ? "" : String(estimate);
         }
         return next;
@@ -86,7 +103,7 @@ export function ScenarioBuilder({
     >
       <div className="rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600">
         <p className="flex items-center gap-1.5 font-semibold">
-          <CalendarClock size={14} /> Record clock · {engine === 'conditional' ? 'source clock' : 'UTC'}
+          <CalendarClock size={14} /> Record clock · {engine !== 'physiology' ? 'source clock' : 'UTC'}
         </p>
         <p className="mt-1">
           {Number.isFinite(origin)
@@ -121,6 +138,7 @@ export function ScenarioBuilder({
                 absorption: "45",
                 intensity: "moderate",
                 insulinFormulation: 'rapid',
+                protein: '', fat: '', fiber: '', met: '',
               },
             ]);
             setError("");
@@ -129,7 +147,7 @@ export function ScenarioBuilder({
           <option value="">Choose an event…</option>
           {Object.entries(eventNames).filter(([kind]) => !allowedKinds || allowedKinds.includes(kind as ScenarioKind)).map(([kind, label]) => (
             <option key={kind} value={kind}>
-              {engine === 'conditional' && kind === 'insulin' ? 'Insulin bolus (rapid / regular)' : label}
+              {['conditional','integrated'].includes(engine) && kind === 'insulin' ? 'Insulin bolus (rapid / regular)' : label}
             </option>
           ))}
         </select>
@@ -141,28 +159,33 @@ export function ScenarioBuilder({
           </span>
           <p className="font-medium text-slate-600">Start with one event</p>
           <p className="mt-1 text-[11px]">
-            {engine === 'conditional' ? 'Add a meal or supported bolus to compare with the same recorded baseline.' : 'Add a meal, injection or activity to compare with the baseline.'}
+            {engine === 'integrated' ? 'Add food, a supported bolus or physical activity to the same prediction.' : engine === 'auxiliary' ? 'Add meals with their macronutrients or physical activity to run the trained auxiliary model.' : engine === 'conditional' ? 'Add a meal or supported bolus to compare with the same recorded baseline.' : 'Add a meal, injection or activity to compare with the baseline.'}
           </p>
         </div>
       )}
       <fieldset disabled={disabled} className="min-w-0 space-y-3">
-        {value.map((row, index) => (
+        {value.map((row, index) => {
+          const bounds=boundsFor(row),limited=limitToChart[row.id]!==false,outside=outsideChart(row);
+          const at=recordTime(row.at),ahead=Number.isFinite(at)?Math.round((at-Math.floor(origin/60000)*60000)/60000):null;
+          return (
           <details
             key={row.id}
             open
-            className="group overflow-hidden rounded-2xl border border-slate-200/90 bg-white transition open:border-teal-200"
+            className={`group min-w-0 rounded-2xl border bg-white shadow-sm transition ${row.kind==='meal'?'border-teal-200/70':row.kind==='insulin'?'border-blue-200/70':row.kind==='activity'?'border-orange-200/70':'border-slate-200'}`}
             data-testid="scenario-event"
           >
-            <summary className="flex cursor-pointer list-none items-center gap-2.5 p-3.5 text-xs font-semibold text-slate-700">
-              <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-teal-50 text-[11px] font-bold text-teal-700">
-                {index + 1}
+            <summary className={`flex cursor-pointer list-none items-center gap-3 rounded-2xl p-4 text-xs font-semibold text-slate-700 group-open:rounded-b-none bg-gradient-to-r to-white ${row.kind==='meal'?'from-teal-50':row.kind==='insulin'?'from-blue-50':row.kind==='activity'?'from-orange-50':'from-slate-50'}`}>
+              <span className={`relative flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border bg-white shadow-sm ${row.kind==='meal'?'border-teal-100 text-teal-700':row.kind==='insulin'?'border-blue-100 text-blue-600':row.kind==='activity'?'border-orange-100 text-amber-700':'border-slate-100 text-slate-500'}`}>
+                {row.kind==='meal'?<Utensils size={19}/>:row.kind==='insulin'?<Syringe size={19}/>:row.kind==='activity'?<Footprints size={19}/>:<CalendarClock size={19}/>}
+                <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-slate-700 text-[9px] font-bold text-white">{index+1}</span>
               </span>
               <span className="min-w-0 flex-1">
-                {engine === 'conditional' && row.kind === 'insulin' ? `${row.insulinFormulation === 'regular' ? 'Regular' : 'Rapid-acting'} insulin bolus` : eventNames[row.kind]}
+                {['conditional','integrated'].includes(engine) && row.kind === 'insulin' ? `${row.insulinFormulation === 'regular' ? 'Regular' : 'Rapid-acting'} insulin bolus` : eventNames[row.kind]}
                 <span className="mt-1 block text-[10px] font-normal text-slate-400">
                   {row.at
-                    ? row.at.replace("T", " ") + (engine === 'conditional' ? ' · source clock' : ' UTC')
+                    ? row.at.replace("T", " ") + (engine !== 'physiology' ? ' · source clock' : ' UTC')
                     : "Set the time and details"}
+                  {outside&&<span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">Outside chart</span>}
                 </span>
               </span>
               <ChevronDown
@@ -171,11 +194,12 @@ export function ScenarioBuilder({
               />
             </summary>
             <div className="space-y-3 border-t border-slate-100 p-3">
-              <label className="block text-[11px] text-slate-500">
+              {row.kind==='insulin'&&engine!=='physiology'&&<InsulinPicker index={index+1} formulation={row.description?row.insulinFormulation:undefined} disabled={disabled} onSelect={(description,insulinFormulation)=>patch(row.id,{description,insulinFormulation})}/>}
+              {!(engine==='integrated'&&row.kind==='activity')&&<label className="block text-[11px] text-slate-500">
                 {row.kind === "meal"
                   ? "What did you eat / drink?"
                   : row.kind === "insulin"
-                    ? engine === 'conditional' ? 'Insulin name (context)' : "Rapid-acting insulin name"
+                    ? engine !== 'physiology' ? 'Insulin name (context)' : "Rapid-acting insulin name"
                     : row.kind === "medication"
                       ? "Medicine name and formulation"
                       : "Describe the event"}
@@ -196,26 +220,34 @@ export function ScenarioBuilder({
                     patch(row.id, { description: event.target.value })
                   }
                 />
-              </label>
-              <label className="block text-[11px] text-slate-500">
-                Date and time · {engine === 'conditional' ? 'source clock' : 'UTC'}
+              </label>}
+              {engine==='integrated'&&row.kind==='activity'&&<ActivityPicker index={index+1} activityId={row.activityId} minutes={row.amount} disabled={disabled} onSelect={(activityId,description,met)=>patch(row.id,{activityId,description,met:String(met)})}/>}
+              <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3">
+               <div className="flex flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"><CalendarClock size={14}/>Event time</span><label className="flex cursor-pointer items-center gap-2 text-[11px] font-medium text-slate-600"><input type="checkbox" aria-label={`Event ${index+1} limit time to chart`} checked={limited} className="h-3.5 w-3.5 rounded border-slate-300 accent-teal-700" onChange={event=>setLimitToChart(previous=>({...previous,[row.id]:event.target.checked}))}/>Only times in forecast chart</label></div>
+               <label className="block text-[11px] text-slate-500">
+                {limited?'Chart time':'Custom date and time'} · {engine !== 'physiology' ? 'source clock' : 'UTC'}
                 <input
                   aria-label={`Event ${index + 1} time`}
                   type="datetime-local"
-                  className={input}
+                  className={`${input} ${outside?'!border-amber-300 !bg-amber-50/70':''}`}
                   required
                   step={60}
-                  min={clockInput(Math.floor(origin / 60000) * 60000 + 60000)}
-                  max={clockInput(
-                    Math.floor(origin / 60000) * 60000 +
-                      (hours * 60 - 1) * 60000,
-                  )}
+                  min={limited?bounds.min:undefined}
+                  max={limited?bounds.max:undefined}
+                  aria-invalid={outside||undefined}
+                  aria-describedby={`event-time-help-${row.id}`}
                   value={row.at}
                   onChange={(event) =>
                     patch(row.id, { at: event.target.value })
                   }
                 />
-              </label>
+               </label>
+               <div id={`event-time-help-${row.id}`} className="space-y-1 text-[10px] leading-5">
+                <p className="text-slate-500">{bounds.min?`Available start: ${bounds.min.replace('T',' ')} → ${bounds.max.replace('T',' ')}.`:'Waiting for the chart forecast range.'}{row.kind==='activity'&&bounds.durationKnown?` Includes the full ${row.amount}-minute activity.`:''}</p>
+                {!limited&&<p className="text-slate-500">Custom time is unrestricted while editing. Prediction still requires the event to fit this {hours}-hour chart.</p>}
+                {outside?<p role="alert" className="font-medium text-amber-800">Outside the forecast chart{row.kind==='activity'&&bounds.durationKnown?' or the activity would finish after it':''}. Choose a start within the range above before running.</p>:ahead!==null&&<p className="font-medium text-teal-700">In chart · +{ahead} min from forecast start{row.kind==='activity'&&bounds.durationKnown?` · ends ${clockInput(at+Number(row.amount)*60000).replace('T',' ')}`:''}.</p>}
+               </div>
+              </div>
               {["insulin", "medication", "activity"].includes(row.kind) && (
                 <label className="block text-[11px] text-slate-500">
                   {row.kind === "insulin"
@@ -226,8 +258,8 @@ export function ScenarioBuilder({
                   <input
                     aria-label={`Event ${index + 1} amount`}
                     type="number"
-                    min={row.kind === "activity" ? 1 : 0.1}
-                    step={row.kind === "activity" ? 1 : 0.1}
+                    min={row.kind === "activity" ? (engine === 'auxiliary' ? 15 : 1) : 0.1}
+                    step={row.kind === "activity" ? (engine === 'auxiliary' ? 15 : 1) : 0.1}
                     max={
                       row.kind === "insulin"
                         ? 20
@@ -250,30 +282,36 @@ export function ScenarioBuilder({
                     portion={row.amount || "150"}
                     carbohydrate={row.carbohydrate || "42.3"}
                     description={row.description || "White Rice"}
-                    engine={engine}
+                    foodReference={row.foodReference}
+                    onPortionDraft={amount=>patch(row.id,{amount,carbohydrate:'',protein:'',fat:'',fiber:''})}
+                    engine={engine === 'physiology' ? 'physiology' : 'conditional'}
                     disabled={disabled}
-                    onSelectFood={(foodName, portionGrams, carbsGrams) => {
+                    onSelectFood={(foodName, portionGrams, carbsGrams, reference) => {
                       patch(row.id, {
                         description: foodName,
                         amount: String(portionGrams),
                         carbohydrate: String(carbsGrams),
-                        carbohydrateSource: "manual",
+                        carbohydrateSource: reference?'food-composition':'manual',foodReference:reference,
+                        ...referenceMacros(reference,portionGrams),
                       });
                     }}
-                    onUpdatePortion={(portionGrams, carbsGrams) => {
+                    onUpdatePortion={(portionGrams, carbsGrams, reference) => {
                       patch(row.id, {
                         amount: String(portionGrams),
                         carbohydrate: String(carbsGrams),
-                        carbohydrateSource: "manual",
+                        carbohydrateSource: reference?'food-composition':'manual',foodReference:reference,
+                        ...referenceMacros(reference,portionGrams),
                       });
                     }}
                     onUpdateCarbs={(carbsGrams) => {
                       patch(row.id, {
                         carbohydrate: String(carbsGrams),
                         carbohydrateSource: "manual",
+                        foodReference:undefined,
                       });
                     }}
                   />
+                  {['auxiliary','integrated'].includes(engine) && <details className="rounded-xl bg-slate-50 p-3" open={engine==='auxiliary'}><summary className="cursor-pointer text-xs font-semibold text-slate-600">Meal nutrients <span className="font-normal">(optional)</span></summary><div className="mt-3 grid gap-3 sm:grid-cols-3">{(['protein','fat','fiber'] as const).map(nutrient=><label key={nutrient} className="block text-[11px] text-slate-500">{nutrient === 'fiber' ? 'Fiber' : nutrient === 'fat' ? 'Fat' : 'Protein'} (g)<input aria-label={`Event ${index+1} ${nutrient}`} required={engine==='auxiliary'} type="number" min={0} max={nutrient==='fiber'?40:100} step={0.1} value={row[nutrient]??''} placeholder={engine==='auxiliary'?"Enter amount or 0":"Unknown"} className={input} onChange={e=>patch(row.id,{[nutrient]:e.target.value})}/></label>)}</div></details>}
                   {engine === 'physiology' && (
                     <label className="block text-[11px] text-slate-500">
                       Assumed absorption speed
@@ -299,7 +337,8 @@ export function ScenarioBuilder({
                   )}
                 </>
               )}
-              {row.kind === "activity" && (
+              {row.kind === 'activity' && engine === 'auxiliary' && <label className="block text-[11px] text-slate-500">Activity intensity (MET)<input aria-label={`Event ${index+1} MET`} required type="number" min={1} max={8} step={0.1} className={input} value={row.met??''} placeholder="e.g. 3" onChange={e=>patch(row.id,{met:e.target.value})}/><span className="mt-1 block text-[10px]">Use a 15-minute start/duration grid. Overlapping activities are not supported.</span></label>}
+              {row.kind === "activity" && engine === 'physiology' && (
                 <label className="block text-[11px] text-slate-500">
                   Assumed intensity
                   <select
@@ -330,7 +369,7 @@ export function ScenarioBuilder({
                 </p>
               )}
               {row.kind === "insulin" && (
-                engine === 'conditional' ? <label className="block text-[11px] text-slate-500">Insulin action assumption<select aria-label={`Event ${index + 1} insulin formulation`} className={input} value={row.insulinFormulation ?? 'rapid'} onChange={event => patch(row.id, {insulinFormulation:event.target.value as 'rapid'|'regular'})}><option value="rapid">Rapid analogue (6h duration) / 75m peak</option><option value="regular">Regular (8h duration / 180m peak)</option></select><span className="mt-1 block text-[10px]">Estimated IOB is recalculated from dose, time and formulation. No dose is suggested.</span></label> : <p className="text-[10px] leading-relaxed text-slate-400">
+                engine !== 'physiology' ? <p className="text-[10px] leading-relaxed text-slate-500">Selected formulation: {row.insulinFormulation==='regular'?'Regular':'Rapid analogue'}. Estimated IOB is recalculated from dose and time.</p> : <p className="text-[10px] leading-relaxed text-slate-400">
                   Only a hypothetical rapid-acting injection is represented.
                   Basal insulin, pumps and non-insulin injections require
                   different models. No dose is suggested.
@@ -350,7 +389,7 @@ export function ScenarioBuilder({
               </button>
             </div>
           </details>
-        ))}
+        );})}
       </fieldset>
       {error && (
         <p
@@ -369,11 +408,11 @@ export function ScenarioBuilder({
         </p>
       )}
       <p className="text-[10px] leading-relaxed text-slate-400">
-        {engine === 'conditional' ? 'Up to 12 events. Both curves use the saved v3 decoder and the same observed history. Unrecorded future intake/exposure is unknown. Exercise and other medicine effects are not trained inputs.' : 'Up to 12 events. Changes are drafts until you run the simulation. Meals, rapid insulin and activity use an unvalidated physiology model, not a treatment prediction.'}
+        {engine === 'integrated' ? 'Up to 12 meal, bolus and physical activity events share one v3 decoder. Meal composition is optional: enter all three values or leave all unknown. Run again after changes.' : engine === 'auxiliary' ? 'Up to 12 meal/activity events. Each event enters the trained CGMacros decoder. Missing future activity remains unknown; insulin and other medicines are outside this model.' : engine === 'conditional' ? 'Up to 12 events. Both curves use the saved v3 decoder and the same observed history. Unrecorded future intake/exposure is unknown. Exercise and other medicine effects are not trained inputs.' : 'Up to 12 events. Changes are drafts until you run the simulation. Meals, rapid insulin and activity use an unvalidated physiology model, not a treatment prediction.'}
       </p>
       <button
         type="submit"
-        disabled={disabled || !Number.isFinite(origin) || !value.length}
+        disabled={disabled || !Number.isFinite(origin) || !value.length || hasOutsideTime}
         className="w-full rounded-xl bg-teal-700 px-4 py-3 text-xs font-semibold text-white hover:bg-teal-800 disabled:opacity-40"
       >
         Run what-if simulation

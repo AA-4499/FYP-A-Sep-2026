@@ -19,7 +19,7 @@ const field = 'rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm';
 type Compiled = ReturnType<typeof compileScenario>;
 
 /** Keep the chart + existing event editor; run both curves through the v3 model. */
-export function ConditionalSimulatorPanel({patient, allowInsulin = false}: {patient: Patient; allowInsulin?: boolean}) {
+export function ConditionalSimulatorPanel({patient, allowInsulin = false, initialTab = 'forecast', onForecastUpdate}: {patient: Patient; allowInsulin?: boolean; initialTab?: 'forecast'|'events'; onForecastUpdate?: (forecast: GlucoseForecast | null, updatedAt: string | null) => void}) {
   const [source, setSource] = useState<ConditionalSource>('supabase');
   const engine = defaultConditionalEngine();
   const [workspaceTab,setWorkspaceTab]=useState<'forecast'|'events'>('forecast');
@@ -49,6 +49,7 @@ export function ConditionalSimulatorPanel({patient, allowInsulin = false}: {pati
     controller.current?.abort();
     const abort = new AbortController(); controller.current = abort;
     setSession(null); setForecast(null); setBaseline(null); setDrafts([]); setSchedule([]); setApplied('');
+    onForecastUpdate?.(null, null);
     setBusy(true); setError(''); setNotice(''); setSaveError(''); setExplanations([]); resultRevision.current++;
     (async () => {
       try {
@@ -60,7 +61,13 @@ export function ConditionalSimulatorPanel({patient, allowInsulin = false}: {pati
       finally { if (!abort.signal.aborted) setBusy(false); }
     })();
     return () => {abort.abort(); controller.current?.abort();};
-  }, [patient.id, source, revision, engine]);
+  }, [patient.id, source, revision, engine, onForecastUpdate]);
+
+  useEffect(() => { setWorkspaceTab(initialTab); }, [initialTab]);
+
+  useEffect(() => {
+    if (current && !busy) onForecastUpdate?.(current, new Date().toISOString());
+  }, [current, busy, onForecastUpdate]);
 
   function edit(next: ScenarioDraft[]) {
     controller.current?.abort(); setBusy(false);

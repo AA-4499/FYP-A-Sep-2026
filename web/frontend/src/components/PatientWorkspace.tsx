@@ -1,6 +1,6 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useState } from "react";
 import type { User } from "@supabase/supabase-js";
-import { ChevronDown, LogOut, PanelRightClose, RefreshCw } from "lucide-react";
+import { ArrowRight, ChevronDown, LogOut, PanelRightClose, RefreshCw } from "lucide-react";
 import { getSupabaseClient } from "../lib/supabase";
 import { loadPatientDashboard } from "../lib/patientDashboard";
 import type { PatientDashboardData } from "../lib/patientDashboard";
@@ -15,10 +15,13 @@ import {
 import { RiskSimulationView } from "./RiskSimulationView";
 import { mapClinicalRecord } from "../lib/clinicalData";
 import { readClinicalRows } from "../lib/supabaseRows";
-import { PatientRecommendationsView } from "./PatientRecommendationsView";
+import { PersonalizedRecommendationsView } from "./PersonalizedRecommendationsView";
 import { PatientHomeView } from "./PatientHomeView";
 import { PatientRightSidebar } from "./PatientRightSidebar";
-import type { ClinicalRecommendation } from "../data/knowledgeGraphDemoData";
+import { listPredictionResults } from "../lib/predictionResults";
+import type { GlucoseForecast } from "../lib/forecast";
+import { buildPatientRecommendations, recommendationKnowledgeSummary, type PatientKnowledgeGraph } from "../lib/patientRecommendations";
+import { loadPatientKnowledgeGraph } from "../lib/patientKnowledgeGraph";
 
 const card =
   "rounded-2xl border border-clinical-border bg-clinical-surface p-5 shadow-clinical-card sm:p-6";
@@ -27,6 +30,7 @@ const pages = new Set<NavigationModule>([
   "patient_profile",
   "patient_monitoring",
   "patient_digital_twin",
+  "patient_recommendations",
   "patient_reports",
   "patient_settings",
   "patient_lab_results",
@@ -55,6 +59,11 @@ export function PatientWorkspace({
   const [error, setError] = useState("");
   const [retry, setRetry] = useState(0);
   const [isRightSidebarOpen, setIsRightSidebarOpen] = useState(true);
+  const [latestForecast, setLatestForecast] = useState<GlucoseForecast | null>(null);
+  const [forecastUpdatedAt, setForecastUpdatedAt] = useState<string | null>(null);
+  const [knowledgeGraph, setKnowledgeGraph] = useState<PatientKnowledgeGraph | null>(null);
+  const [digitalTwinInitialTab, setDigitalTwinInitialTab] = useState<"forecast" | "events">("forecast");
+  const [recommendationsUpdatedAt, setRecommendationsUpdatedAt] = useState(() => new Date().toLocaleString());
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
@@ -115,9 +124,43 @@ export function PatientWorkspace({
         : null,
     [data, recordId, name],
   );
-  const recommendations: ClinicalRecommendation[] = [];
+  useEffect(() => {
+    let cancelled = false;
+    setLatestForecast(null);
+    setForecastUpdatedAt(null);
+    if (!patient) return () => { cancelled = true; };
+    void listPredictionResults(patient.id, 0).then(rows => {
+      if (cancelled || !rows[0]) return;
+      const saved = rows[0];
+      setLatestForecast(saved.scenario ? { ...saved.output, ...saved.scenario } : saved.output);
+      setForecastUpdatedAt(saved.created_at);
+    }).catch(() => { /* Recommendations can still use current readings without saved forecasts. */ });
+    return () => { cancelled = true; };
+  }, [patient?.id, retry]);
 
-  const navigate = (module: NavigationModule) => {
+  useEffect(() => {
+    let cancelled = false;
+    setKnowledgeGraph(null);
+    if (!patient || patient.dataSource !== "supabase") return () => { cancelled = true; };
+    void loadPatientKnowledgeGraph(patient).then(graph => { if (!cancelled) setKnowledgeGraph(graph); }).catch(() => { if (!cancelled) setKnowledgeGraph(null); });
+    return () => { cancelled = true; };
+  }, [patient?.id, patient?.condition, retry]);
+
+  const handleForecastUpdate = useCallback((forecast: GlucoseForecast | null, updatedAt: string | null) => {
+    setLatestForecast(forecast);
+    setForecastUpdatedAt(updatedAt);
+  }, []);
+  const recommendations = useMemo(() => patient ? buildPatientRecommendations({
+    patient,
+    forecast: latestForecast,
+    knowledgeGraph,
+    forecastSavedAt: forecastUpdatedAt,
+  }) : [], [patient, latestForecast, knowledgeGraph, forecastUpdatedAt]);
+  useEffect(() => {
+    setRecommendationsUpdatedAt(new Date().toLocaleString());
+  }, [patient?.id, latestForecast, knowledgeGraph, retry]);
+
+  const navigate = (module: NavigationModule, twinTab: "forecast" | "events" = "forecast") => {
     const aliases: Partial<Record<NavigationModule, NavigationModule>> = {
       monitoring: "patient_monitoring",
       digital_twin: "patient_digital_twin",
@@ -126,6 +169,7 @@ export function PatientWorkspace({
     };
     const next = aliases[module] ?? module;
     if (pages.has(next)) {
+      if (next === "patient_digital_twin") setDigitalTwinInitialTab(twinTab);
       setPage(next);
       if (typeof window !== "undefined") {
         localStorage.setItem("dt_patient_active_page", next);
@@ -298,25 +342,39 @@ export function PatientWorkspace({
                   </section>
                 )}
                 {page === "patient_monitoring" && (
+                  <>
+                  <button type="button" onClick={() => navigate("patient_recommendations")} className="inline-flex items-center gap-1.5 rounded-xl border border-teal-100 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100">See suggestions from My health <ArrowRight size={14}/></button>
                   <RecordedMonitoring
                     patient={patient}
                     onNavigate={navigate}
                     allowPatientSelection={false}
                   />
+                  </>
                 )}
                 {page === "patient_lab_results" && <LabResultsView key={patient.id} patient={patient} />}
                 {page === "patient_reports" && (
                   <RecordedReport patient={patient} />
                 )}
                 {page === "patient_recommendations" && (
-                  <PatientRecommendationsView recommendations={recommendations} />
+                  <PersonalizedRecommendationsView
+                    recommendations={recommendations}
+                    knowledge={recommendationKnowledgeSummary(knowledgeGraph)}
+                    updatedAt={recommendationsUpdatedAt}
+                    onOpenHealth={() => navigate("patient_monitoring")}
+                    onOpenWhatIf={() => navigate("patient_digital_twin", "events")}
+                  />
                 )}
                 {page === "patient_digital_twin" && (
+                  <>
+                  <button type="button" onClick={() => navigate("patient_recommendations")} className="inline-flex items-center gap-1.5 rounded-xl border border-teal-100 bg-teal-50 px-3.5 py-2.5 text-xs font-semibold text-teal-800 hover:bg-teal-100">See suggestions from this digital twin <ArrowRight size={14}/></button>
                   <RiskSimulationView
                     key={patient.id}
                     patient={patient}
                     onNavigate={navigate}
+                    initialTab={digitalTwinInitialTab}
+                    onForecastUpdate={handleForecastUpdate}
                   />
+                  </>
                 )}
               </>
             )
@@ -338,6 +396,7 @@ export function PatientWorkspace({
             patient={patient}
             patientId={recordId || patient?.id}
             recommendations={recommendations}
+            recommendationMode="personalized"
             canViewKnowledgeGraph={false}
             onNavigate={navigate}
             isOpen={isRightSidebarOpen}

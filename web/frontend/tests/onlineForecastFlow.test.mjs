@@ -13,7 +13,7 @@ export const isRetiredModelOrigin=()=>false;
 export const readForecastApiOverride=()=>null;
 export const resolveMainApiOrigin=()=> 'https://api.example.test';
 `);
-let code=compile(readFileSync(new URL('../src/lib/forecast.ts',import.meta.url),'utf8').replaceAll('import.meta.env.VITE_API_BASE_URL',JSON.stringify('https://api.example.test')).replaceAll('import.meta.env.DEV','false'));
+let code=compile(readFileSync(new URL('../src/lib/forecast.ts',import.meta.url),'utf8').replaceAll('import.meta.env.VITE_MODEL_API_BASE_URL',JSON.stringify('https://api.example.test')).replaceAll('import.meta.env.VITE_API_BASE_URL',JSON.stringify('https://api.example.test')).replaceAll('import.meta.env.DEV','false'));
 code=code.replace(/from (["'])\.\/([^"']+)\1/g,(_,quote,name)=>`from ${JSON.stringify(name==='forecastReadback'?readback:stub)}`);
 const {fetchGlucoseForecast}=await import(moduleUrl(code));
 const options={source:'supabase',horizon_hours:3,events:[],run_id:'run-a'};

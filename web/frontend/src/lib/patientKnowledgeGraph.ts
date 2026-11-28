@@ -1,6 +1,6 @@
 import type { Patient } from '../types';
 import { getSupabaseClient } from './supabase';
-import { getForecastApiUrl } from './forecast';
+import { getKnowledgeGraphApiUrl } from './knowledgeGraphApi';
 import type { PatientKnowledgeGraph } from './patientRecommendations';
 
 /** Load the patient's graph through the API's owner-scoped route. No CGM series is sent. */
@@ -10,7 +10,7 @@ export async function loadPatientKnowledgeGraph(patient: Patient, signal?: Abort
   if (!client) return null;
   const { data, error } = await client.auth.getSession();
   if (error || !data.session || signal?.aborted) return null;
-  const response = await fetch(`${getForecastApiUrl()}/api/patients/${encodeURIComponent(patient.id)}/knowledge-graph`, {
+  const response = await fetch(`${getKnowledgeGraphApiUrl()}/api/patients/${encodeURIComponent(patient.id)}/knowledge-graph`, {
     method: 'POST',
     signal,
     headers: {

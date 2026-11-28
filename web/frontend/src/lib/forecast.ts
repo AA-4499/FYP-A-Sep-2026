@@ -69,7 +69,11 @@ export function getForecastApiUrl(): string {
     typeof window !== "undefined"
       ? readForecastApiOverride(localStorage)
       : null;
-  return resolveMainApiOrigin(import.meta.env.VITE_API_BASE_URL, saved, import.meta.env.DEV);
+  return resolveMainApiOrigin(
+    import.meta.env.VITE_MODEL_API_BASE_URL?.trim() || import.meta.env.VITE_API_BASE_URL,
+    saved,
+    import.meta.env.DEV,
+  );
 }
 
 export function saveForecastApiUrl(value: string): void {

@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import type { Patient } from "../types";
 import { getSupabaseClient } from "../lib/supabase";
-import { getForecastApiUrl } from "../lib/forecast";
+import { getKnowledgeGraphApiUrl } from "../lib/knowledgeGraphApi";
 import { KnowledgeGraphChangesView } from "./KnowledgeGraphChangesView";
 
 interface Props {
@@ -121,8 +121,7 @@ async function requestApi<T>(path: string, signal?: AbortSignal, method = "GET")
   const { data, error } = await client.auth.getSession();
   if (error) throw new Error(error.message);
   if (!data.session) throw new Error("Sign in with an authorised Doctor account to load assigned knowledge graphs.");
-  const apiBase = getForecastApiUrl();
-  if (!apiBase) throw new Error("The Python backend is not configured. Set VITE_API_BASE_URL to the backend origin.");
+  const apiBase = getKnowledgeGraphApiUrl();
   const response = await fetch(apiBase + path, {
     method,
     signal,

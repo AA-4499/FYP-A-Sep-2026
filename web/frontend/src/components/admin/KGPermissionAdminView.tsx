@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import { getSupabaseClient } from "../../lib/supabase";
-import { getForecastApiUrl } from "../../lib/forecast";
+import { getKnowledgeGraphApiUrl } from "../../lib/knowledgeGraphApi";
 
 type Permission = {
   user_id: string;
@@ -17,7 +17,7 @@ async function requestApi<T>(path: string, method = "GET", body?: unknown): Prom
   const { data, error } = await client.auth.getSession();
   if (error) throw new Error(error.message);
   if (!data.session) throw new Error("Sign in with an Admin account.");
-  const base = getForecastApiUrl();
+  const base = getKnowledgeGraphApiUrl();
   if (!base) throw new Error("The Python backend is not configured.");
   const response = await fetch(base + path, {
     method,

@@ -59,11 +59,16 @@ The knowledge graph is a fixed demonstration record with node inspection, not th
 ## Development
 
 For Vercel, set `VITE_MODEL_API_BASE_URL=https://diabetes-digital-twin-api-ra6x.onrender.com`
-and redeploy the frontend. Invitations, forecasts, knowledge graph requests and doctor
+and redeploy the frontend. Invitations, forecasts and doctor
 assignments use this backend origin. `VITE_API_BASE_URL` remains a fallback when
 `VITE_MODEL_API_BASE_URL` is unset. A URL saved in the browser's service settings
 (`dt_forecast_api_url`) overrides both environment variables; clear that saved value
 to use the deployed configuration. The backend must expose the requested API routes.
+
+Knowledge graph requests (clinical graph, patient graph and graph analysis) use a separate
+`VITE_MODEL_BASE_URL`. It defaults to `https://diabetes-digital-twin-kg-api.onrender.com`
+in production and `http://localhost:5000` in development. Model API settings and saved
+model service URLs do not override the knowledge graph service.
 
 From `web/frontend`:
 

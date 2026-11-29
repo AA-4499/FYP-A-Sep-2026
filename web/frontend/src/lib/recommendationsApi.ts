@@ -217,10 +217,20 @@ export function buildHighRiskGlucoseAlerts(patients: Patient[]): HighRiskGlucose
     const parsed = new Date(candidate.date || candidate.timestamp);
     const validDate = !Number.isNaN(parsed.getTime());
     const dateLabel = validDate
-      ? parsed.toLocaleDateString("en-MY", { day: "2-digit", month: "short", year: "numeric" })
+      ? parsed.toLocaleDateString("en-MY", {
+          day: "2-digit",
+          month: "short",
+          year: "numeric",
+          timeZone: "Asia/Kuala_Lumpur",
+        })
       : String(candidate.date || "Recorded");
     const timeLabel = validDate
-      ? parsed.toLocaleTimeString("en-MY", { hour: "2-digit", minute: "2-digit", hour12: true })
+      ? parsed.toLocaleTimeString("en-MY", {
+          hour: "2-digit",
+          minute: "2-digit",
+          hour12: true,
+          timeZone: "Asia/Kuala_Lumpur",
+        })
       : "";
     alerts.push({
       id: `${patient.id}:${candidate.date}:${Math.round(candidate.cgm)}`,

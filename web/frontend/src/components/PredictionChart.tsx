@@ -10,6 +10,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -32,6 +33,22 @@ export interface PredictionChartSeries {
   points: ForecastPoint[];
   range?: RangeEnvelope | null;
 }
+export interface PredictionChartEvent {
+  id?: string;
+  kind: "meal" | "insulin" | "activity" | string;
+  at: string;
+  label: string;
+  shortLabel?: string;
+  durationMinutes?: number;
+}
+const eventColor = (kind: string) =>
+  kind === "meal"
+    ? "#0f766e"
+    : kind === "insulin"
+      ? "#2563eb"
+      : kind === "activity"
+        ? "#d97706"
+        : "#475569";
 const instant = (value: string) =>
   Date.parse(/[zZ]$|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
 const clock = (value: number) => new Date(value).toISOString().slice(11, 16);
@@ -58,12 +75,14 @@ export function PredictionChart({
   clockLabel = 'UTC',
   markSamples = false,
   forecastStart,
+  events = [],
 }: {
   series: PredictionChartSeries[];
   loading: boolean;
   clockLabel?: string;
   markSamples?: boolean;
   forecastStart?: string;
+  events?: PredictionChartEvent[];
 }) {
   const id = useId().replace(/:/g, "");
   const [focused, setFocused] = useState(true),
@@ -119,6 +138,34 @@ export function PredictionChart({
     : [];
   const shown = (item: PredictionChartSeries) =>
     !modelOnly && item.range ? `${item.key}_average` : item.key;
+  const plottedEvents = useMemo(() => {
+    if (!first || !last || !events.length) return [];
+    const sorted = events
+      .map((event) => ({ ...event, time: instant(event.at) }))
+      .filter(
+        (event) =>
+          Number.isFinite(event.time) &&
+          event.time >= first.timestamp &&
+          event.time <= last.timestamp,
+      )
+      .sort((a, b) => a.time - b.time);
+    const placed: Array<{ time: number; slot: number }> = [];
+    return sorted.map((event) => {
+      const nearbySlots = new Set(
+        placed
+          .filter((item) => Math.abs(item.time - event.time) < 45 * 60000)
+          .map((item) => item.slot),
+      );
+      let slot = 0;
+      while (nearbySlots.has(slot)) slot += 1;
+      placed.push({ time: event.time, slot });
+      return {
+        ...event,
+        slot,
+        color: eventColor(event.kind),
+      };
+    });
+  }, [events, first, last]);
 
   return (
     <div className="mt-5 text-black" data-testid="forecast-chart-design">
@@ -329,6 +376,43 @@ export function PredictionChart({
             {forecastStart && Number.isFinite(instant(forecastStart)) && (
               <ReferenceLine x={instant(forecastStart)} stroke="#64748b" strokeDasharray="4 4" label={{ value: 'Forecast begins', position: 'insideTopLeft', fontSize: 10, fill: '#475569' }} />
             )}
+            {plottedEvents.map((event, index) => (
+              <React.Fragment key={event.id ?? `${event.kind}-${event.time}-${index}`}>
+                {event.kind === "activity" &&
+                  typeof event.durationMinutes === "number" &&
+                  event.durationMinutes > 0 &&
+                  last && (
+                    <ReferenceArea
+                      x1={event.time}
+                      x2={Math.min(
+                        event.time + event.durationMinutes * 60000,
+                        last.timestamp,
+                      )}
+                      fill={event.color}
+                      fillOpacity={0.1}
+                      ifOverflow="discard"
+                    />
+                  )}
+                <ReferenceLine
+                  x={event.time}
+                  stroke={event.color}
+                  strokeWidth={1.8}
+                  strokeDasharray="3 3"
+                  ifOverflow="discard"
+                  label={{
+                    value: `${event.shortLabel ?? event.kind} ${clock(event.time)}`,
+                    position: "insideTop",
+                    dy: 4 + (event.slot % 4) * 15,
+                    fontSize: 10,
+                    fontWeight: 600,
+                    fill: event.color,
+                    stroke: "#ffffff",
+                    strokeWidth: 3,
+                    paintOrder: "stroke",
+                  }}
+                />
+              </React.Fragment>
+            ))}
             {series.map((item) => (
               <Line
                 key={item.key}
@@ -371,6 +455,31 @@ export function PredictionChart({
           </div>
         )}
       </div>
+      {plottedEvents.length > 0 && (
+        <div
+          className="mt-3 flex flex-wrap items-center gap-2"
+          data-testid="prediction-event-markers"
+        >
+          <span className="text-[11px] font-semibold text-slate-500">
+            Simulated events:
+          </span>
+          {plottedEvents.map((event, index) => (
+            <span
+              key={event.id ?? `${event.kind}-${event.time}-${index}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700"
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: event.color }}
+              />
+              <span className="font-semibold text-slate-900">
+                {clock(event.time)}
+              </span>
+              <span>{event.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
       {selected && (
         <div
           data-testid="prediction-chart-readout"

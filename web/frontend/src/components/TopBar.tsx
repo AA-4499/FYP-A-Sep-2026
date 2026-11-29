@@ -68,7 +68,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                 setIsDropdownOpen(true);
               }}
               onFocus={() => setIsDropdownOpen(true)}
-              className="w-full pl-9 pr-3 py-1.5 text-xs bg-clinical-ground border border-clinical-border rounded-lg text-clinical-ink placeholder-clinical-faint focus:outline-hidden focus:ring-1 focus:ring-clinical-primary focus:bg-clinical-surface transition"
+              className="w-full pl-9 pr-3 py-1.5 text-xs bg-clinical-ground border border-clinical-border rounded-lg text-clinical-ink placeholder-clinical-faint focus:outline-none focus:ring-1 focus:ring-clinical-primary focus:bg-clinical-surface transition"
             />
 
             {/* Dropdown list if searching or opened */}
@@ -99,7 +99,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                           <div className="flex items-center gap-1.5">
                             <strong className="text-slate-900">{p.name}</strong>
                             {p.hasContinuousCGM && (
-                              <span className="px-1.5 py-0.2 rounded text-[8px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                              <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
                                 CGM recorded
                               </span>
                             )}
@@ -234,7 +234,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onOpenSupabaseModal();
                   setIsProfileMenuOpen(false);
                 }}
-                className="w-full text-left px-3 py-1.5 hover:bg-clinical-subtleBg flex items-center gap-2 text-clinical-secondary focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-clinical-primary"
+                className="w-full text-left px-3 py-1.5 hover:bg-clinical-subtleBg flex items-center gap-2 text-clinical-secondary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-clinical-primary"
               >
                 <Database className="w-3.5 h-3.5 text-clinical-safe" />
                 <span>Supabase Database Settings</span>
@@ -244,7 +244,7 @@ export const TopBar: React.FC<TopBarProps> = ({
                   onOpenAuth();
                   setIsProfileMenuOpen(false);
                 }}
-                className="w-full text-left px-3 py-1.5 hover:bg-clinical-subtleBg flex items-center gap-2 text-clinical-secondary focus-visible:outline-hidden focus-visible:ring-1 focus-visible:ring-clinical-primary"
+                className="w-full text-left px-3 py-1.5 hover:bg-clinical-subtleBg flex items-center gap-2 text-clinical-secondary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-clinical-primary"
               >
                 {isDemo ? (
                   <KeyRound className="w-3.5 h-3.5 text-clinical-primary" />

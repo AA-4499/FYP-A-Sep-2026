@@ -5,7 +5,7 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity, ArrowLeft, ChevronRight, LayoutDashboard, Link2, RefreshCw,
-  Network, ShieldAlert, ShieldCheck, Users,
+  Network, Settings, ShieldAlert, ShieldCheck, Users,
 } from 'lucide-react';
 import type { AdminApiError, AdminOverview, AdminRole } from '../../lib/adminApi';
 import {
@@ -33,7 +33,7 @@ const pages = [
   { id: 'admin_activity', label: 'Activity history', icon: Activity },
   { id: 'admin_retraining', label: 'Retrain model', icon: RefreshCw },
   { id: 'admin_kg_access', label: 'KG reviewer access', icon: Network },
-  { id: 'admin_settings', label: 'Settings', icon: LayoutDashboard },
+  { id: 'admin_settings', label: 'Settings', icon: Settings },
 ] as const;
 
 function initials(name: string, email: string): string {
@@ -104,8 +104,8 @@ export function AdminWorkspace({ admin, onExit }: AdminWorkspaceProps) {
       <header className="flex min-h-20 items-center justify-between gap-4 border-b border-slate-200/70 bg-white px-5 sm:px-8 xl:px-10">
         <div className="flex items-center gap-2 text-xs"><span className="hidden text-slate-400 sm:inline">Administration</span><ChevronRight className="hidden h-3 w-3 text-slate-300 sm:block" /><span className="font-semibold text-slate-700">{pages.find((item) => item.id === page)?.label}</span></div>
         <div className="flex items-center gap-3">
-          <button type="button" onClick={refresh} aria-label="Refresh admin data" className="rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-[0.98] transition-transform"><RefreshCw className={`h-4 w-4 ${overviewLoading ? 'motion-safe:animate-spin' : ''}`} /></button>
-          <button type="button" onClick={() => navigate('admin_approvals')} aria-label="Add a doctor" className="relative rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50 focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-[0.98] transition-transform"><ShieldCheck className="h-4 w-4" /></button>
+          <button type="button" onClick={refresh} aria-label="Refresh admin data" className="rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-[0.98] transition-transform"><RefreshCw className={`h-4 w-4 ${overviewLoading ? 'motion-safe:animate-spin' : ''}`} /></button>
+          <button type="button" onClick={() => navigate('admin_approvals')} aria-label="Add a doctor" className="relative rounded-xl border border-slate-200 p-2.5 text-slate-500 hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-[0.98] transition-transform"><ShieldCheck className="h-4 w-4" /></button>
           <div className="hidden h-7 w-px bg-slate-100 sm:block" />
           <span className="flex h-9 w-9 items-center justify-center rounded-full bg-indigo-50 text-xs font-bold text-indigo-600">{initials(admin.full_name, admin.email)}</span>
           <div className="hidden text-right sm:block"><p className="text-xs font-bold">{displayName}</p><p className="mt-0.5 max-w-48 truncate text-[10px] text-slate-400">{admin.email}</p></div>

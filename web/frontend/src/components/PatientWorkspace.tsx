@@ -204,7 +204,7 @@ export function PatientWorkspace({
           selfService
         />
         <main className="w-full min-w-0 flex-1 space-y-5">
-          <header className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-2xs sm:flex-row sm:items-center sm:p-4">
+          <header className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm sm:flex-row sm:items-center sm:p-4">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
                 {name
@@ -379,12 +379,12 @@ export function PatientWorkspace({
           )}
         </main>
         {!isRightSidebarOpen ? (
-          <div className="sticky top-5 shrink-0 hidden lg:block">
+          <div className="flex justify-end shrink-0 lg:sticky lg:top-5 lg:block">
             <button
               type="button"
               onClick={() => setIsRightSidebarOpen(true)}
               aria-label="Show right sidebar"
-              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 shadow-2xs transition"
+              className="flex h-10 w-10 items-center justify-center rounded-2xl border border-slate-200 bg-white text-slate-600 hover:bg-slate-50 shadow-sm transition"
             >
               <PanelRightClose size={18} className="rotate-180" />
             </button>

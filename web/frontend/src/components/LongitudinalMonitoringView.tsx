@@ -624,7 +624,7 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
 
       {/* 3. AGP Metrics Strip (If continuous CGM telemetry exists) */}
       {hasCGM && cgmSummary && (
-        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white rounded-2xl border border-slate-200/90 shadow-2xs p-4">
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4">
           <div className="space-y-0.5 border-r border-slate-100 pr-3">
             <span className="text-[11px] text-slate-500 font-medium">Time In Range (TIR)</span>
             <p className="text-xl font-bold text-emerald-600">{clinicalValue(cgmSummary.timeInRangePct, '%')}</p>

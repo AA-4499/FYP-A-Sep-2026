@@ -76,6 +76,18 @@ export function getForecastApiUrl(): string {
   );
 }
 
+/**
+ * Admin endpoints (doctor invitations, model retraining) must always target the
+ * deployment-configured API origin rather than stale browser localStorage overrides.
+ */
+export function getAdminApiUrl(): string {
+  return resolveMainApiOrigin(
+    import.meta.env.VITE_MODEL_API_BASE_URL?.trim() || import.meta.env.VITE_API_BASE_URL,
+    null,
+    import.meta.env.DEV,
+  );
+}
+
 export function saveForecastApiUrl(value: string): void {
   const trimmed = value.trim();
   if (!trimmed) {

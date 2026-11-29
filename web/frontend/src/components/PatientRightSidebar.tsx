@@ -381,11 +381,6 @@ export function PatientRightSidebar({
     if (cy) cy.zoom(cy.zoom() * 0.8);
   };
 
-  const handleFit = () => {
-    const cy = cyRef.current;
-    if (cy) cy.fit(undefined, 20);
-  };
-
   const handleReset = () => {
     setSelectedCategory("all");
     setSelectedNodeId("patient_core");
@@ -403,7 +398,9 @@ export function PatientRightSidebar({
     <aside
       data-testid="patient-right-sidebar"
       aria-label="Care recommendations and clinical sidebar"
-      className="w-full shrink-0 transition-opacity duration-300 ease-in-out lg:sticky lg:top-5 lg:w-[350px] xl:w-[380px]"
+      className={`w-full shrink-0 transition-opacity duration-300 ease-in-out lg:sticky lg:top-5 ${
+        isExtended ? "lg:w-[520px] xl:w-[580px]" : "lg:w-[350px] xl:w-[380px]"
+      }`}
     >
       <div className="flex flex-col rounded-3xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-5">
         {/* Top Header */}
@@ -452,7 +449,7 @@ export function PatientRightSidebar({
               onClick={() => setActiveTab("recommendations")}
               className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 transition ${
                 activeTab === "recommendations"
-                  ? "bg-white text-teal-800 shadow-xs font-bold"
+                  ? "bg-white text-teal-800 shadow-sm font-bold"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -469,7 +466,7 @@ export function PatientRightSidebar({
               onClick={() => setActiveTab("knowledge_graph")}
               className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg py-2 transition ${
                 activeTab === "knowledge_graph"
-                  ? "bg-white text-purple-800 shadow-xs font-bold"
+                  ? "bg-white text-purple-800 shadow-sm font-bold"
                   : "text-slate-600 hover:text-slate-900"
               }`}
             >
@@ -507,7 +504,7 @@ export function PatientRightSidebar({
                     onChange={(e) => setRecSearch(e.target.value)}
                     placeholder="Search recommendations…"
                     aria-label="Search recommendations"
-                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl placeholder-slate-400 text-slate-700 focus:outline-hidden focus:ring-1 focus:ring-teal-500 focus:bg-white transition"
+                    className="w-full pl-8 pr-3 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-xl placeholder-slate-400 text-slate-700 focus:outline-none focus:ring-1 focus:ring-teal-500 focus:bg-white transition"
                   />
                 </div>
               )}
@@ -624,10 +621,12 @@ export function PatientRightSidebar({
               </div>
             )}
 
-            <div className="rounded-xl bg-slate-50 border border-slate-100 p-2.5 text-[10px] leading-relaxed text-slate-500 flex items-start gap-2">
+            <div className="rounded-xl bg-slate-50 border border-slate-100 p-2.5 text-xs leading-relaxed text-slate-600 flex items-start gap-2">
               <Info className="h-3.5 w-3.5 text-teal-600 shrink-0 mt-0.5" />
               <span>
-                These items are agreed upon with your clinician to support daily lifestyle and glucose monitoring.
+                {recommendationMode === "personalized"
+                  ? "These automated suggestions are generated from recorded glucose data and forecasts. Confirm any care changes with your clinician."
+                  : "These items are agreed upon with your clinician to support daily lifestyle and glucose monitoring."}
               </span>
             </div>
           </div>
@@ -662,11 +661,13 @@ export function PatientRightSidebar({
                 </button>
                 <button
                   type="button"
-                  onClick={handleFit}
-                  aria-label="Fit graph"
+                  onClick={() => setIsExtended((prev) => !prev)}
+                  aria-label={isExtended ? "Collapse graph view" : "Expand graph view"}
+                  aria-pressed={isExtended}
+                  title={isExtended ? "Collapse graph view" : "Expand graph view"}
                   className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 transition"
                 >
-                  <Maximize2 className="h-3.5 w-3.5" />
+                  {isExtended ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
                 </button>
                 <button
                   type="button"
@@ -712,7 +713,7 @@ export function PatientRightSidebar({
                 role="img"
                 aria-label="Interactive patient knowledge graph"
               />
-              <div className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[9px] font-medium text-slate-500 shadow-2xs">
+              <div className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[9px] font-medium text-slate-500 shadow-sm">
                 Tap node to inspect
               </div>
             </div>

@@ -4,8 +4,8 @@ import type { ApplicationStatus, AccountStatus } from '../../lib/adminApi';
 import { ROLE_LABELS, STATUS_LABELS } from '../../lib/adminApi';
 import type { AdminRole } from '../../lib/adminApi';
 
-export const primaryButton = 'inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-98 disabled:cursor-not-allowed disabled:opacity-40';
-export const secondaryButton = 'inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-98 disabled:cursor-not-allowed disabled:opacity-40';
+export const primaryButton = 'inline-flex items-center justify-center gap-2 rounded-xl bg-indigo-600 px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-indigo-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40';
+export const secondaryButton = 'inline-flex items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-600 transition-colors hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 active:scale-[0.98] disabled:cursor-not-allowed disabled:opacity-40';
 export const fieldClass = 'w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-indigo-400 focus:ring-2 focus:ring-indigo-100 disabled:opacity-50';
 export const cardClass = 'rounded-2xl border border-slate-200/80 bg-white shadow-sm';
 

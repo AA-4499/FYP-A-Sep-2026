@@ -220,7 +220,7 @@ ALTER TABLE public.patient_detail DISABLE ROW LEVEL SECURITY;`}
             <button
               type="button"
               onClick={handleSave}
-              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-xs"
+              className="px-5 py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-xl text-xs font-bold transition shadow-sm"
             >
               Save &amp; Load Data
             </button>

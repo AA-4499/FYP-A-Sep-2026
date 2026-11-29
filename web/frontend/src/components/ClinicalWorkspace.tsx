@@ -17,7 +17,7 @@ import { clinicalValue } from "../lib/clinicalData";
 const panel =
   "rounded-3xl border border-clinical-border bg-clinical-surface p-5 shadow-clinical-card sm:p-6";
 const action =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-clinical-primary px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-clinical-primaryHover active:scale-[0.98] focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-clinical-primary";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-clinical-primary px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-clinical-primaryHover active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary";
 const observed = (value: unknown) =>
   value != null && String(value).trim() !== "";
 const dateLabel = (value?: string) =>
@@ -360,7 +360,7 @@ export function RecordedGraph({ patient }: { patient: Patient }) {
               aria-pressed={key === selected}
               className={`rounded-2xl border p-4 text-left transition ${selected === key ? "border-teal-500 bg-teal-50 ring-1 ring-teal-500" : "border-slate-200 hover:border-teal-300"}`}
             >
-              <p className="text-xs font-mediumr text-teal-600">
+              <p className="text-xs font-medium text-teal-600">
                 has recorded attribute
               </p>
               <p className="mt-2 text-xs font-semibold text-slate-600">{key}</p>

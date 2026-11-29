@@ -1,103 +1,349 @@
 import React, { useMemo, useState } from "react";
-import { CalendarDays, AlertCircle, CheckCircle2 } from "lucide-react";
-import type { Patient } from "../types";
+import {
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  AlertCircle,
+  CheckCircle2,
+  Utensils,
+  Syringe,
+} from "lucide-react";
+import type { Patient, CGMReading } from "../types";
+import { CLINICAL_TIMEZONE } from "../lib/dateFormat";
+
+type ViewMode = "month" | "14d";
 
 interface DayBucket {
   isoDate: string;
   weekday: string;
-  dayNum: string;
+  dayNum: number;
+  dayLabel: string;
   monthShort: string;
   count: number;
+  mealCount: number;
+  insulinCount: number;
   mean: number | null;
   min: number | null;
   max: number | null;
-  status: "missing" | "low" | "high" | "in_range";
+  tirPct: number | null;
+  tarPct: number | null;
+  tbrPct: number | null;
+  status: "missing" | "low" | "high" | "in_range" | "upcoming";
 }
 
-function toIsoDateUTC(ts: number): string {
-  const d = new Date(ts);
-  return d.toISOString().slice(0, 10);
+function toMytIsoDate(ts: number): string {
+  // Format YYYY-MM-DD in Asia/Kuala_Lumpur (MYT, UTC+8)
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: CLINICAL_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(ts));
+  const y = parts.find((p) => p.type === "year")?.value ?? "2026";
+  const m = parts.find((p) => p.type === "month")?.value ?? "01";
+  const d = parts.find((p) => p.type === "day")?.value ?? "01";
+  return `${y}-${m}-${d}`;
+}
+
+function addDaysIso(isoDate: string, deltaDays: number): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
+  return dt.toISOString().slice(0, 10);
+}
+
+function buildBucket(
+  isoDate: string,
+  rows: CGMReading[],
+  todayIso: string,
+): DayBucket {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const midUtc = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const vals = rows.map((r) => r.cgm).filter((v) => Number.isFinite(v));
+  const count = vals.length;
+  const mealCount = rows.filter((r) => Boolean(r.diet && r.diet.trim())).length;
+  const insulinCount = rows.filter((r) => Boolean(r.insulin && r.insulin.trim())).length;
+
+  const min = count ? Math.min(...vals) : null;
+  const max = count ? Math.max(...vals) : null;
+  const mean = count ? vals.reduce((a, b) => a + b, 0) / count : null;
+
+  const inRange = vals.filter((v) => v >= 70 && v <= 180).length;
+  const above = vals.filter((v) => v > 180).length;
+  const below = vals.filter((v) => v < 70).length;
+
+  const tirPct = count ? Math.round((inRange / count) * 100) : null;
+  const tarPct = count ? Math.round((above / count) * 100) : null;
+  const tbrPct = count ? Math.round((below / count) * 100) : null;
+
+  let status: DayBucket["status"] = "missing";
+  if (count === 0) {
+    status = isoDate > todayIso ? "upcoming" : "missing";
+  } else if ((min as number) < 70) {
+    status = "low";
+  } else if ((max as number) > 180) {
+    status = "high";
+  } else {
+    status = "in_range";
+  }
+
+  return {
+    isoDate,
+    weekday: midUtc.toLocaleDateString("en-MY", { weekday: "short", timeZone: "UTC" }),
+    dayNum: d,
+    dayLabel: String(d).padStart(2, "0"),
+    monthShort: midUtc.toLocaleDateString("en-MY", { month: "short", timeZone: "UTC" }),
+    count,
+    mealCount,
+    insulinCount,
+    mean,
+    min,
+    max,
+    tirPct,
+    tarPct,
+    tbrPct,
+    status,
+  };
 }
 
 export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
+  const todayIso = useMemo(() => toMytIsoDate(Date.now()), []);
+
+  const { grouped, earliestIso, latestIso } = useMemo(() => {
+    const map = new Map<string, CGMReading[]>();
+    let minIso = todayIso;
+    let maxIso = todayIso;
+    const readings = (patient.cgmReadings || []).filter((r) => Number.isFinite(r.cgm));
+    if (readings.length > 0) {
+      minIso = "9999-12-31";
+      maxIso = "0000-01-01";
+      for (const r of readings) {
+        const ts = r.timestamp || Date.parse(r.date);
+        if (!Number.isFinite(ts)) continue;
+        const iso = toMytIsoDate(ts);
+        if (iso < minIso) minIso = iso;
+        if (iso > maxIso) maxIso = iso;
+        const list = map.get(iso) ?? [];
+        list.push(r);
+        map.set(iso, list);
+      }
+      if (minIso === "9999-12-31") minIso = todayIso;
+      if (maxIso === "0000-01-01") maxIso = todayIso;
+    }
+    return { grouped: map, earliestIso: minIso, latestIso: maxIso };
+  }, [patient.cgmReadings, todayIso]);
+
+  const [viewMode, setViewMode] = useState<ViewMode>("month");
+  const [cursorMonth, setCursorMonth] = useState<string>(() => latestIso.slice(0, 7));
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
-  const days = useMemo<DayBucket[]>(() => {
-    const readings = (patient.cgmReadings || []).filter((r) => Number.isFinite(r.cgm));
-    const grouped = new Map<string, number[]>();
-    let latestTs = Date.now();
-    if (readings.length > 0) {
-      latestTs = Math.max(...readings.map((r) => r.timestamp || Date.parse(r.date) || 0));
-      if (!Number.isFinite(latestTs) || latestTs <= 0) latestTs = Date.now();
-    }
-    for (const r of readings) {
-      const ts = r.timestamp || Date.parse(r.date);
-      if (!Number.isFinite(ts)) continue;
-      const key = toIsoDateUTC(ts);
-      const list = grouped.get(key) ?? [];
-      list.push(r.cgm);
-      grouped.set(key, list);
+  // Keep cursor synced if switching to a patient with a different latest month
+  React.useEffect(() => {
+    setCursorMonth(latestIso.slice(0, 7));
+    setSelectedDay(null);
+  }, [patient.id, latestIso]);
+
+  const shiftMonth = (delta: number) => {
+    const [y, m] = cursorMonth.split("-").map(Number);
+    const dt = new Date(Date.UTC(y, m - 1 + delta, 1, 12, 0, 0));
+    setCursorMonth(dt.toISOString().slice(0, 7));
+    setSelectedDay(null);
+  };
+
+  const monthTitle = useMemo(() => {
+    const [y, m] = cursorMonth.split("-").map(Number);
+    return new Date(Date.UTC(y, m - 1, 15, 12, 0, 0)).toLocaleDateString("en-MY", {
+      month: "long",
+      year: "numeric",
+      timeZone: "UTC",
+    });
+  }, [cursorMonth]);
+
+  const { visibleDays, leadingPad } = useMemo(() => {
+    if (viewMode === "14d") {
+      const list: DayBucket[] = [];
+      for (let offset = 13; offset >= 0; offset--) {
+        const iso = addDaysIso(latestIso, -offset);
+        list.push(buildBucket(iso, grouped.get(iso) ?? [], todayIso));
+      }
+      return { visibleDays: list, leadingPad: 0 };
     }
 
-    const endDate = new Date(toIsoDateUTC(latestTs) + "T12:00:00Z");
-    const result: DayBucket[] = [];
-    for (let offset = 13; offset >= 0; offset--) {
-      const d = new Date(endDate.getTime() - offset * 86400000);
-      const isoDate = d.toISOString().slice(0, 10);
-      const vals = grouped.get(isoDate) ?? [];
-      const count = vals.length;
-      const min = count ? Math.min(...vals) : null;
-      const max = count ? Math.max(...vals) : null;
-      const mean = count ? vals.reduce((a, b) => a + b, 0) / count : null;
-      const status: DayBucket["status"] =
-        count === 0
-          ? "missing"
-          : (min as number) < 70
-            ? "low"
-            : (max as number) > 180
-              ? "high"
-              : "in_range";
-      result.push({
-        isoDate,
-        weekday: d.toLocaleDateString("en-MY", { weekday: "short", timeZone: "UTC" }),
-        dayNum: d.toLocaleDateString("en-MY", { day: "2-digit", timeZone: "UTC" }),
-        monthShort: d.toLocaleDateString("en-MY", { month: "short", timeZone: "UTC" }),
-        count,
-        mean,
-        min,
-        max,
-        status,
-      });
-    }
-    return result;
-  }, [patient.cgmReadings]);
+    const [y, m] = cursorMonth.split("-").map(Number);
+    const firstUtc = new Date(Date.UTC(y, m - 1, 1, 12, 0, 0));
+    const daysInMonth = new Date(Date.UTC(y, m, 0, 12, 0, 0)).getUTCDate();
+    // Monday = 0 .. Sunday = 6
+    const jsDay = firstUtc.getUTCDay();
+    const mondayOffset = (jsDay + 6) % 7;
 
-  const recordedDays = days.filter((d) => d.count > 0).length;
-  const missingDays = days.length - recordedDays;
-  const activeBucket = days.find((d) => d.isoDate === selectedDay) ?? null;
+    const list: DayBucket[] = [];
+    for (let day = 1; day <= daysInMonth; day++) {
+      const iso = `${cursorMonth}-${String(day).padStart(2, "0")}`;
+      list.push(buildBucket(iso, grouped.get(iso) ?? [], todayIso));
+    }
+    return { visibleDays: list, leadingPad: mondayOffset };
+  }, [viewMode, cursorMonth, latestIso, grouped, todayIso]);
+
+  // Summary metrics for the active window
+  const summary = useMemo(() => {
+    const relevant = visibleDays.filter((d) => d.status !== "upcoming");
+    const active = relevant.filter((d) => d.count > 0);
+    const missing = relevant.filter((d) => d.status === "missing").length;
+
+    const allVals: number[] = [];
+    for (const d of active) {
+      for (const r of grouped.get(d.isoDate) ?? []) {
+        if (Number.isFinite(r.cgm)) allVals.push(r.cgm);
+      }
+    }
+    const mean = allVals.length
+      ? allVals.reduce((a, b) => a + b, 0) / allVals.length
+      : null;
+    const tir = allVals.length
+      ? Math.round((allVals.filter((v) => v >= 70 && v <= 180).length / allVals.length) * 100)
+      : null;
+
+    // Consecutive recorded days ending at latestIso
+    let streak = 0;
+    let probe = latestIso;
+    while ((grouped.get(probe)?.length ?? 0) > 0 && streak < 365) {
+      streak++;
+      probe = addDaysIso(probe, -1);
+    }
+
+    return {
+      recordedCount: active.length,
+      totalRelevant: relevant.length,
+      missingCount: missing,
+      mean,
+      tir,
+      streak,
+    };
+  }, [visibleDays, grouped, latestIso]);
+
+  const activeBucket = visibleDays.find((d) => d.isoDate === selectedDay) ?? null;
 
   return (
     <section className="rounded-2xl border border-clinical-border bg-clinical-surface p-5 shadow-clinical-card space-y-4">
+      {/* Header + Controls */}
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-clinical-primarySubtle text-clinical-primary">
-            <CalendarDays className="h-4 w-4" />
+        <div className="flex items-center gap-3">
+          <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-clinical-primarySubtle text-clinical-primary">
+            <CalendarDays className="h-5 w-5" />
           </span>
           <div>
             <h2 className="text-base font-bold text-clinical-ink">
-              14-Day Glucose Coverage Calendar
+              Glucose Coverage &amp; Daily Tracking Calendar
             </h2>
             <p className="text-xs text-clinical-muted">
-              {recordedDays} of 14 days recorded
-              {missingDays > 0 ? ` · ${missingDays} missing day${missingDays === 1 ? "" : "s"} detected` : " · Complete 14-day coverage"}
+              Continues updating daily as new CGM, meal, and insulin entries are recorded ({earliestIso} to {latestIso})
             </p>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-xs text-clinical-secondary">
+        <div className="flex flex-wrap items-center gap-2">
+          {/* View Mode Toggle */}
+          <div className="inline-flex rounded-xl border border-clinical-border bg-clinical-ground p-1 text-xs">
+            <button
+              type="button"
+              onClick={() => setViewMode("month")}
+              aria-pressed={viewMode === "month"}
+              className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                viewMode === "month"
+                  ? "bg-white text-clinical-primary shadow-sm"
+                  : "text-clinical-secondary hover:text-clinical-ink"
+              }`}
+            >
+              Month view
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode("14d")}
+              aria-pressed={viewMode === "14d"}
+              className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                viewMode === "14d"
+                  ? "bg-white text-clinical-primary shadow-sm"
+                  : "text-clinical-secondary hover:text-clinical-ink"
+              }`}
+            >
+              14-day strip
+            </button>
+          </div>
+
+          {/* Month Navigation */}
+          {viewMode === "month" && (
+            <div className="inline-flex items-center gap-1 rounded-xl border border-clinical-border bg-white px-2 py-1 text-xs">
+              <button
+                type="button"
+                onClick={() => shiftMonth(-1)}
+                aria-label="Previous month"
+                className="rounded-lg p-1 text-clinical-secondary hover:bg-clinical-subtleBg"
+              >
+                <ChevronLeft className="h-4 w-4" />
+              </button>
+              <span className="min-w-28 text-center font-bold text-clinical-ink">
+                {monthTitle}
+              </span>
+              <button
+                type="button"
+                onClick={() => shiftMonth(1)}
+                aria-label="Next month"
+                className="rounded-lg p-1 text-clinical-secondary hover:bg-clinical-subtleBg"
+              >
+                <ChevronRight className="h-4 w-4" />
+              </button>
+              {cursorMonth !== latestIso.slice(0, 7) && (
+                <button
+                  type="button"
+                  onClick={() => setCursorMonth(latestIso.slice(0, 7))}
+                  className="ml-1 rounded-lg bg-clinical-primarySubtle px-2 py-1 text-xs font-semibold text-clinical-primary"
+                >
+                  Latest
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Summary KPI Strip */}
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+        <div className="rounded-xl border border-clinical-borderSubtle bg-clinical-ground px-3.5 py-2.5">
+          <div className="text-xs text-clinical-muted">Days recorded</div>
+          <div className="mt-0.5 text-sm font-bold text-clinical-ink">
+            {summary.recordedCount} of {summary.totalRelevant} days
+            {summary.missingCount > 0 && (
+              <span className="ml-1.5 text-xs font-medium text-rose-600">
+                ({summary.missingCount} missing)
+              </span>
+            )}
+          </div>
+        </div>
+        <div className="rounded-xl border border-clinical-borderSubtle bg-clinical-ground px-3.5 py-2.5">
+          <div className="text-xs text-clinical-muted">Period Time in Range</div>
+          <div className="mt-0.5 text-sm font-bold text-clinical-ink">
+            {summary.tir !== null ? `${summary.tir}% (70–180 mg/dL)` : "No data"}
+          </div>
+        </div>
+        <div className="rounded-xl border border-clinical-borderSubtle bg-clinical-ground px-3.5 py-2.5">
+          <div className="text-xs text-clinical-muted">Period Mean Glucose</div>
+          <div className="mt-0.5 text-sm font-bold text-clinical-ink">
+            {summary.mean !== null ? `${summary.mean.toFixed(1)} mg/dL` : "No data"}
+          </div>
+        </div>
+        <div className="rounded-xl border border-clinical-borderSubtle bg-clinical-ground px-3.5 py-2.5">
+          <div className="text-xs text-clinical-muted">Latest Logging Streak</div>
+          <div className="mt-0.5 text-sm font-bold text-clinical-ink">
+            {summary.streak} consecutive day{summary.streak === 1 ? "" : "s"}
+          </div>
+        </div>
+      </div>
+
+      {/* Legend */}
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-clinical-secondary">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-emerald-500" />
-            In range
+            In range (70–180)
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full bg-amber-500" />
@@ -109,65 +355,187 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
           </span>
           <span className="inline-flex items-center gap-1.5">
             <span className="h-2.5 w-2.5 rounded-full border border-dashed border-slate-400 bg-slate-100" />
-            No data
+            No glucose data
           </span>
         </div>
+        <span className="text-xs text-clinical-muted">
+          Click any day to inspect readings, TIR %, meals, and insulin logs
+        </span>
       </div>
 
-      <div className="grid grid-cols-7 gap-2 md:grid-cols-[repeat(14,minmax(0,1fr))]">
-        {days.map((day) => {
-          const isSelected = selectedDay === day.isoDate;
-          const style =
-            day.status === "missing"
-              ? "border-dashed border-slate-300 bg-slate-50 text-slate-400 hover:border-slate-400"
-              : day.status === "low"
-                ? "border-rose-200 bg-rose-50 text-rose-800 hover:border-rose-400"
-                : day.status === "high"
-                  ? "border-amber-200 bg-amber-50 text-amber-900 hover:border-amber-400"
-                  : "border-emerald-200 bg-emerald-50 text-emerald-900 hover:border-emerald-400";
-          return (
-            <button
-              key={day.isoDate}
-              type="button"
-              onClick={() => setSelectedDay(isSelected ? null : day.isoDate)}
-              aria-pressed={isSelected}
-              title={`${day.isoDate}: ${day.count ? `${day.count} readings` : "No glucose data"}`}
-              className={`flex flex-col items-center justify-center rounded-xl border px-1.5 py-2 text-center transition ${style} ${
-                isSelected ? "ring-2 ring-clinical-primary ring-offset-1" : ""
-              }`}
-            >
-              <span className="text-xs font-medium opacity-80">{day.weekday}</span>
-              <span className="text-sm font-bold leading-tight mt-0.5">{day.dayNum}</span>
-              <span className="text-xs opacity-75 mt-0.5">
-                {day.count === 0 ? "None" : `${Math.round(day.mean || 0)}`}
-              </span>
-            </button>
-          );
-        })}
-      </div>
+      {/* Calendar Grid */}
+      {viewMode === "month" ? (
+        <div className="space-y-1.5">
+          <div className="grid grid-cols-7 gap-1.5 text-center text-xs font-semibold text-clinical-muted">
+            {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((wd) => (
+              <div key={wd} className="py-1">{wd}</div>
+            ))}
+          </div>
+          <div className="grid grid-cols-7 gap-1.5">
+            {Array.from({ length: leadingPad }).map((_, idx) => (
+              <div key={`pad-${idx}`} className="min-h-20 rounded-xl bg-clinical-ground/40" />
+            ))}
+            {visibleDays.map((day) => {
+              const isSelected = selectedDay === day.isoDate;
+              const isLatest = day.isoDate === latestIso;
+              const cellStyle =
+                day.status === "upcoming"
+                  ? "border-clinical-borderSubtle bg-clinical-ground/50 text-clinical-faint"
+                  : day.status === "missing"
+                    ? "border-dashed border-slate-300 bg-slate-50 text-slate-500 hover:border-slate-400"
+                    : day.status === "low"
+                      ? "border-rose-200 bg-rose-50/70 text-rose-900 hover:border-rose-400"
+                      : day.status === "high"
+                        ? "border-amber-200 bg-amber-50/70 text-amber-950 hover:border-amber-400"
+                        : "border-emerald-200 bg-emerald-50/70 text-emerald-950 hover:border-emerald-400";
 
+              return (
+                <button
+                  key={day.isoDate}
+                  type="button"
+                  onClick={() => setSelectedDay(isSelected ? null : day.isoDate)}
+                  aria-pressed={isSelected}
+                  className={`flex min-h-20 flex-col justify-between rounded-xl border p-2 text-left transition ${cellStyle} ${
+                    isSelected ? "ring-2 ring-clinical-primary ring-offset-1" : ""
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-1 w-full">
+                    <span className="text-xs font-bold">{day.dayNum}</span>
+                    {isLatest && (
+                      <span className="rounded-full bg-clinical-primary px-1.5 py-0.5 text-[10px] font-semibold text-white leading-none">
+                        Latest
+                      </span>
+                    )}
+                    {!isLatest && day.count > 0 && (
+                      <span className="text-xs opacity-70">{day.count}x</span>
+                    )}
+                  </div>
+
+                  {day.count > 0 ? (
+                    <div className="space-y-1 w-full">
+                      <div className="flex items-baseline justify-between gap-1">
+                        <span className="text-sm font-bold leading-none">
+                          {Math.round(day.mean || 0)}
+                        </span>
+                        <span className="text-xs opacity-75">
+                          {day.tirPct}% TIR
+                        </span>
+                      </div>
+                      {/* Mini TIR composition bar */}
+                      <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-black/10">
+                        <div className="bg-rose-500" style={{ width: `${day.tbrPct ?? 0}%` }} />
+                        <div className="bg-emerald-500" style={{ width: `${day.tirPct ?? 0}%` }} />
+                        <div className="bg-amber-500" style={{ width: `${day.tarPct ?? 0}%` }} />
+                      </div>
+                      {(day.mealCount > 0 || day.insulinCount > 0) && (
+                        <div className="flex items-center gap-2 text-xs opacity-75">
+                          {day.mealCount > 0 && (
+                            <span className="inline-flex items-center gap-0.5">
+                              <Utensils className="h-3 w-3" />
+                              {day.mealCount}
+                            </span>
+                          )}
+                          {day.insulinCount > 0 && (
+                            <span className="inline-flex items-center gap-0.5">
+                              <Syringe className="h-3 w-3" />
+                              {day.insulinCount}
+                            </span>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <span className="text-xs opacity-70">
+                      {day.status === "upcoming" ? "—" : "No data"}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ) : (
+        <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
+          {visibleDays.map((day) => {
+            const isSelected = selectedDay === day.isoDate;
+            const style =
+              day.status === "missing"
+                ? "border-dashed border-slate-300 bg-slate-50 text-slate-500 hover:border-slate-400"
+                : day.status === "low"
+                  ? "border-rose-200 bg-rose-50 text-rose-900 hover:border-rose-400"
+                  : day.status === "high"
+                    ? "border-amber-200 bg-amber-50 text-amber-950 hover:border-amber-400"
+                    : "border-emerald-200 bg-emerald-50 text-emerald-950 hover:border-emerald-400";
+            return (
+              <button
+                key={day.isoDate}
+                type="button"
+                onClick={() => setSelectedDay(isSelected ? null : day.isoDate)}
+                aria-pressed={isSelected}
+                className={`flex flex-col justify-between rounded-xl border p-2.5 text-left transition ${style} ${
+                  isSelected ? "ring-2 ring-clinical-primary ring-offset-1" : ""
+                }`}
+              >
+                <div className="flex items-center justify-between text-xs">
+                  <span className="font-semibold">{day.weekday}</span>
+                  <span>{day.dayLabel} {day.monthShort}</span>
+                </div>
+                {day.count > 0 ? (
+                  <div className="mt-2 space-y-1.5">
+                    <div className="text-sm font-bold">{Math.round(day.mean || 0)} mg/dL</div>
+                    <div className="text-xs opacity-80">{day.count} readings · {day.tirPct}% TIR</div>
+                    <div className="flex h-1.5 w-full overflow-hidden rounded-full bg-black/10">
+                      <div className="bg-rose-500" style={{ width: `${day.tbrPct ?? 0}%` }} />
+                      <div className="bg-emerald-500" style={{ width: `${day.tirPct ?? 0}%` }} />
+                      <div className="bg-amber-500" style={{ width: `${day.tarPct ?? 0}%` }} />
+                    </div>
+                  </div>
+                ) : (
+                  <div className="mt-3 text-xs opacity-75">No glucose data</div>
+                )}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Selected Day Inspector */}
       {activeBucket && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-2 rounded-xl border px-4 py-3 text-xs ${
+          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
             activeBucket.count === 0
               ? "border-dashed border-slate-300 bg-slate-50 text-slate-700"
               : "border-clinical-border bg-clinical-ground text-clinical-ink"
           }`}
         >
-          <div className="flex items-center gap-2">
+          <div className="flex items-start gap-2.5">
             {activeBucket.count === 0 ? (
-              <AlertCircle className="h-4 w-4 text-slate-500 shrink-0" />
+              <AlertCircle className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
             ) : (
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0" />
+              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
             )}
-            <span>
-              <strong>
-                {activeBucket.weekday}, {activeBucket.dayNum} {activeBucket.monthShort} ({activeBucket.isoDate}):
-              </strong>{" "}
-              {activeBucket.count === 0
-                ? "No glucose readings recorded on this day. Use 'Log glucose / meal' below to fill this gap."
-                : `${activeBucket.count} readings · Mean ${activeBucket.mean?.toFixed(1)} mg/dL · Range ${activeBucket.min?.toFixed(0)}–${activeBucket.max?.toFixed(0)} mg/dL`}
-            </span>
+            <div className="space-y-0.5">
+              <div>
+                <strong>
+                  {activeBucket.weekday}, {activeBucket.dayLabel} {activeBucket.monthShort} ({activeBucket.isoDate})
+                </strong>
+              </div>
+              {activeBucket.count === 0 ? (
+                <p className="text-clinical-muted">
+                  {activeBucket.status === "upcoming"
+                    ? "Upcoming calendar day — new readings logged on this date will appear here automatically."
+                    : "No glucose readings recorded on this day. Use 'Log glucose / meal' below to fill this gap."}
+                </p>
+              ) : (
+                <p className="text-clinical-secondary">
+                  {activeBucket.count} CGM readings · Mean <strong>{activeBucket.mean?.toFixed(1)} mg/dL</strong> · Range{" "}
+                  <strong>{activeBucket.min?.toFixed(0)}–{activeBucket.max?.toFixed(0)} mg/dL</strong> · Time in Range{" "}
+                  <strong>{activeBucket.tirPct}%</strong>
+                  {activeBucket.mealCount > 0 ? ` · ${activeBucket.mealCount} meal log(s)` : ""}
+                  {activeBucket.insulinCount > 0 ? ` · ${activeBucket.insulinCount} insulin log(s)` : ""}
+                </p>
+              )}
+            </div>
           </div>
           <button
             type="button"

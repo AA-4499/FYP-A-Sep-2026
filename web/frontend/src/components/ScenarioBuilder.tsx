@@ -10,9 +10,12 @@ import {
   compileScenario,
   cookedRiceCarbohydrate,
   cookedRiceReferenceUrl,
+  defaultEventOffset,
   eventNames,
   eventTimeBounds,
   recordTime,
+  relativeEventTime,
+  relativeTimeOptions,
   type ScenarioDraft,
   type ScenarioKind,
 } from "../lib/scenario";
@@ -42,7 +45,6 @@ export function ScenarioBuilder({
 }) {
   const [error, setError] = useState("");
   const [submitted, setSubmitted] = useState("");
-  const [limitToChart,setLimitToChart]=useState<Record<string,boolean>>({});
   const origin = start ? recordTime(start) : NaN;
   const boundsFor=(row:ScenarioDraft)=>eventTimeBounds(start||'',hours,row.kind,row.amount,engine);
   const outsideChart=(row:ScenarioDraft)=>{
@@ -103,7 +105,7 @@ export function ScenarioBuilder({
     >
       <div className="rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-600">
         <p className="flex items-center gap-1.5 font-semibold">
-          <CalendarClock size={14} /> Record clock · {engine !== 'physiology' ? 'source clock' : 'UTC'}
+          <CalendarClock size={14} /> Forecast window · {engine !== 'physiology' ? 'source clock' : 'UTC'}
         </p>
         <p className="mt-1">
           {Number.isFinite(origin)
@@ -111,7 +113,7 @@ export function ScenarioBuilder({
             : "Waiting for the seed observation."}
         </p>
         <p className="mt-1 text-slate-400">
-          Use the record date, not today’s date. Next-day events are supported.
+          Anchored to the patient’s last recorded data. Choose when each event occurs relative to that time.
         </p>
       </div>
       <label className="block text-xs font-semibold text-slate-600">
@@ -130,7 +132,7 @@ export function ScenarioBuilder({
               {
                 id: crypto.randomUUID(),
                 kind,
-                at: "",
+                at: start ? relativeEventTime(start, defaultEventOffset(kind, engine)) : "",
                 description: isMeal ? "White Rice" : "",
                 amount: isMeal ? "150" : "",
                 carbohydrate: isMeal ? "42.3" : "",
@@ -165,8 +167,13 @@ export function ScenarioBuilder({
       )}
       <fieldset disabled={disabled} className="min-w-0 space-y-3">
         {value.map((row, index) => {
-          const bounds=boundsFor(row),limited=limitToChart[row.id]!==false,outside=outsideChart(row);
-          const at=recordTime(row.at),ahead=Number.isFinite(at)?Math.round((at-Math.floor(origin/60000)*60000)/60000):null;
+          const bounds=boundsFor(row),outside=outsideChart(row);
+          const at=recordTime(row.at),ahead=Number.isFinite(at)&&Number.isFinite(origin)?Math.round((at-Math.floor(origin/60000)*60000)/60000):null;
+          const timeOptions=relativeTimeOptions(start||'',hours,row.kind,row.amount,engine);
+          const defaultOffset=defaultEventOffset(row.kind,engine);
+          const selectedOption=timeOptions.find(opt=>opt.at===row.at);
+          const quickPresets=timeOptions.filter(opt=>[defaultOffset,30,60,120].includes(opt.minutes));
+          const hasCustomValid=!selectedOption&&!outside&&ahead!==null&&ahead>=defaultOffset;
           return (
           <details
             key={row.id}
@@ -183,7 +190,7 @@ export function ScenarioBuilder({
                 {['conditional','integrated'].includes(engine) && row.kind === 'insulin' ? `${row.insulinFormulation === 'regular' ? 'Regular' : 'Rapid-acting'} insulin bolus` : eventNames[row.kind]}
                 <span className="mt-1 block text-[10px] font-normal text-slate-400">
                   {row.at
-                    ? row.at.replace("T", " ") + (engine !== 'physiology' ? ' · source clock' : ' UTC')
+                    ? `${selectedOption ? selectedOption.shortLabel : ahead !== null ? `+${ahead} min` : ''} · ${row.at.replace("T", " ")}${engine !== 'physiology' ? ' · source clock' : ' UTC'}`
                     : "Set the time and details"}
                   {outside&&<span className="ml-2 inline-block rounded-full bg-amber-100 px-2 py-0.5 font-semibold text-amber-900">Outside chart</span>}
                 </span>
@@ -222,30 +229,61 @@ export function ScenarioBuilder({
                 />
               </label>}
               {engine==='integrated'&&row.kind==='activity'&&<ActivityPicker index={index+1} activityId={row.activityId} minutes={row.amount} disabled={disabled} onSelect={(activityId,description,met)=>patch(row.id,{activityId,description,met:String(met)})}/>}
-              <div className="space-y-2 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3">
-               <div className="flex flex-wrap items-center justify-between gap-2"><span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"><CalendarClock size={14}/>Event time</span><label className="flex cursor-pointer items-center gap-2 text-[11px] font-medium text-slate-600"><input type="checkbox" aria-label={`Event ${index+1} limit time to chart`} checked={limited} className="h-3.5 w-3.5 rounded border-slate-300 accent-teal-700" onChange={event=>setLimitToChart(previous=>({...previous,[row.id]:event.target.checked}))}/>Only times in forecast chart</label></div>
+              <div className="space-y-2.5 rounded-2xl border border-slate-200/80 bg-slate-50/60 p-3">
+               <div className="flex flex-wrap items-center justify-between gap-2">
+                 <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"><CalendarClock size={14}/>When does this happen?</span>
+                 <span className="text-[10px] text-slate-500">From last patient data</span>
+               </div>
+               <div className="flex flex-wrap gap-1.5" role="group" aria-label={`Event ${index + 1} quick time`}>
+                 {quickPresets.map(opt => {
+                   const active = row.at === opt.at;
+                   return (
+                     <button
+                       key={opt.minutes}
+                       type="button"
+                       disabled={opt.disabled}
+                       aria-pressed={active}
+                       onClick={() => patch(row.id, { at: opt.at })}
+                       className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-medium transition disabled:cursor-not-allowed disabled:opacity-40 ${active ? 'border-teal-700 bg-teal-700 text-white' : 'border-slate-200 bg-white text-slate-700 hover:border-teal-400'}`}
+                     >
+                       {opt.shortLabel}
+                     </button>
+                   );
+                 })}
+               </div>
                <label className="block text-[11px] text-slate-500">
-                {limited?'Chart time':'Custom date and time'} · {engine !== 'physiology' ? 'source clock' : 'UTC'}
-                <input
+                Relative timing · {engine !== 'physiology' ? 'source clock' : 'UTC'}
+                <select
                   aria-label={`Event ${index + 1} time`}
-                  type="datetime-local"
                   className={`${input} ${outside?'!border-amber-300 !bg-amber-50/70':''}`}
                   required
-                  step={60}
-                  min={limited?bounds.min:undefined}
-                  max={limited?bounds.max:undefined}
                   aria-invalid={outside||undefined}
                   aria-describedby={`event-time-help-${row.id}`}
                   value={row.at}
                   onChange={(event) =>
                     patch(row.id, { at: event.target.value })
                   }
-                />
+                >
+                  {(!row.at || outside) && (
+                    <option value={row.at}>
+                      {row.at ? `${row.at.replace('T', ' ')} (outside window)` : 'Select timing…'}
+                    </option>
+                  )}
+                  {hasCustomValid && (
+                    <option value={row.at}>
+                      In {ahead} minutes ({row.at.replace('T', ' ')})
+                    </option>
+                  )}
+                  {timeOptions.map(opt => (
+                    <option key={opt.minutes} value={opt.at} disabled={opt.disabled}>
+                      {opt.label}{opt.disabled ? ' (exceeds window)' : ''}
+                    </option>
+                  ))}
+                </select>
                </label>
                <div id={`event-time-help-${row.id}`} className="space-y-1 text-[10px] leading-5">
-                <p className="text-slate-500">{bounds.min?`Available start: ${bounds.min.replace('T',' ')} → ${bounds.max.replace('T',' ')}.`:'Waiting for the chart forecast range.'}{row.kind==='activity'&&bounds.durationKnown?` Includes the full ${row.amount}-minute activity.`:''}</p>
-                {!limited&&<p className="text-slate-500">Custom time is unrestricted while editing. Prediction still requires the event to fit this {hours}-hour chart.</p>}
-                {outside?<p role="alert" className="font-medium text-amber-800">Outside the forecast chart{row.kind==='activity'&&bounds.durationKnown?' or the activity would finish after it':''}. Choose a start within the range above before running.</p>:ahead!==null&&<p className="font-medium text-teal-700">In chart · +{ahead} min from forecast start{row.kind==='activity'&&bounds.durationKnown?` · ends ${clockInput(at+Number(row.amount)*60000).replace('T',' ')}`:''}.</p>}
+                <p className="text-slate-500">{bounds.min?`Anchored to ${clockInput(origin).replace('T',' ')} · valid start ${bounds.min.replace('T',' ')} → ${bounds.max.replace('T',' ')}.`:'Waiting for the chart forecast range.'}{row.kind==='activity'&&bounds.durationKnown?` Includes the full ${row.amount}-minute activity.`:''}</p>
+                {outside?<p role="alert" className="font-medium text-amber-800">Outside the forecast chart{row.kind==='activity'&&bounds.durationKnown?' or the activity would finish after it':''}. Choose an earlier timing before running.</p>:ahead!==null&&<p className="font-medium text-teal-700">Scheduled at {row.at.replace('T',' ')} (+{ahead} min from last patient data{row.kind==='activity'&&bounds.durationKnown?` · ends ${clockInput(at+Number(row.amount)*60000).replace('T',' ')}`:''}).</p>}
                </div>
               </div>
               {["insulin", "medication", "activity"].includes(row.kind) && (

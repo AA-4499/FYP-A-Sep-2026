@@ -59,6 +59,68 @@ export function eventTimeBounds(start:string,hours:number,kind:ScenarioKind,dura
   const last=durationKnown?hours*60-durationMinutes:hours*60-(['auxiliary','integrated'].includes(engine)&&kind!=='activity'?0:1);
   return {min:clockInput(rounded+first*minute),max:clockInput(rounded+last*minute),end:clockInput(end),durationKnown};
 }
+
+export function defaultEventOffset(kind: ScenarioKind, engine: ScenarioEngine): number {
+  return engine === 'auxiliary' && kind === 'activity' ? 15 : 1;
+}
+
+export function relativeEventTime(start: string, offsetMinutes: number): string {
+  const origin = recordTime(start);
+  if (!Number.isFinite(origin) || !Number.isFinite(offsetMinutes)) return '';
+  const rounded = Math.floor(origin / 60000) * 60000;
+  return clockInput(rounded + Math.round(offsetMinutes) * 60000);
+}
+
+export interface RelativeTimeOption {
+  minutes: number;
+  label: string;
+  shortLabel: string;
+  at: string;
+  disabled: boolean;
+}
+
+export function relativeTimeOptions(
+  start: string,
+  hours: number,
+  kind: ScenarioKind,
+  duration: string,
+  engine: ScenarioEngine,
+): RelativeTimeOption[] {
+  const origin = recordTime(start);
+  if (!Number.isFinite(origin) || !Number.isFinite(hours) || hours <= 0) return [];
+  const first = defaultEventOffset(kind, engine);
+  const durationMinutes = Number(duration);
+  const durationKnown = kind === 'activity' && duration.trim() !== '' && Number.isInteger(durationMinutes) && durationMinutes > 0;
+  const last = durationKnown
+    ? hours * 60 - durationMinutes
+    : hours * 60 - (['auxiliary', 'integrated'].includes(engine) && kind !== 'activity' ? 0 : 1);
+
+  const presets: Array<{ minutes: number; label: string; shortLabel: string }> = [
+    { minutes: first, label: 'Now (at last patient data)', shortLabel: 'Now' },
+    ...(first < 15 ? [{ minutes: 15, label: 'In 15 minutes', shortLabel: '15 min' }] : []),
+    { minutes: 30, label: 'In 30 minutes', shortLabel: '30 min' },
+    { minutes: 60, label: 'In 1 hour', shortLabel: '1 hr' },
+    { minutes: 120, label: 'In 2 hours', shortLabel: '2 hr' },
+    { minutes: 180, label: 'In 3 hours', shortLabel: '3 hr' },
+    { minutes: 240, label: 'In 4 hours', shortLabel: '4 hr' },
+    { minutes: 300, label: 'In 5 hours', shortLabel: '5 hr' },
+    ...(hours > 6
+      ? [
+          { minutes: 360, label: 'In 6 hours', shortLabel: '6 hr' },
+          { minutes: 480, label: 'In 8 hours', shortLabel: '8 hr' },
+          { minutes: 600, label: 'In 10 hours', shortLabel: '10 hr' },
+        ]
+      : []),
+  ];
+
+  return presets
+    .filter((preset) => preset.minutes <= hours * 60)
+    .map((preset) => ({
+      ...preset,
+      at: relativeEventTime(start, preset.minutes),
+      disabled: preset.minutes < first || preset.minutes > last,
+    }));
+}
 export function compileScenario(
   drafts: ScenarioDraft[],
   start: string,

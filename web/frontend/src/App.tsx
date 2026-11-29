@@ -13,7 +13,6 @@ import { PatientHomeView } from "./components/PatientHomeView";
 import { PatientRightSidebar } from "./components/PatientRightSidebar";
 import { ProfileSettingsView } from "./components/ProfileSettingsView";
 import { HealthReportsSection } from "./components/HealthReportsSection";
-import { GlucoseCalendarBar } from "./components/GlucoseCalendarBar";
 import { DoctorRecommendationManager } from "./components/DoctorRecommendationManager";
 import { createDemoRecommendations } from "./data/knowledgeGraphDemoData";
 import { buildPatientRecommendations, type PatientKnowledgeGraph } from "./lib/patientRecommendations";
@@ -494,7 +493,6 @@ function Workspace({
                 "monitoring",
               ].includes(page) && (
                 <div className="space-y-5">
-                  <GlucoseCalendarBar patient={patient} />
                   <RecordedMonitoring
                     key={patient.id}
                     patient={patient}

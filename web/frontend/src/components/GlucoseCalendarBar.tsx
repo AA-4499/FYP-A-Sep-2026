@@ -7,9 +7,21 @@ import {
   CheckCircle2,
   Utensils,
   Syringe,
+  Clock,
 } from "lucide-react";
+import {
+  CartesianGrid,
+  Line,
+  LineChart,
+  ReferenceArea,
+  ReferenceLine,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from "recharts";
 import type { Patient, CGMReading } from "../types";
-import { CLINICAL_TIMEZONE } from "../lib/dateFormat";
+import { CLINICAL_TIMEZONE, formatClinicalTime } from "../lib/dateFormat";
 
 type ViewMode = "month" | "14d";
 
@@ -221,6 +233,42 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
   }, [visibleDays, grouped, latestIso]);
 
   const activeBucket = visibleDays.find((d) => d.isoDate === selectedDay) ?? null;
+
+  const selectedDayDetails = useMemo(() => {
+    if (!selectedDay) return { points: [], events: [] };
+    const raw = [...(grouped.get(selectedDay) ?? [])].sort(
+      (a, b) => (a.timestamp || Date.parse(a.date) || 0) - (b.timestamp || Date.parse(b.date) || 0),
+    );
+    const points = raw.map((r) => {
+      const ts = r.timestamp || Date.parse(r.date);
+      const timeShort = Number.isFinite(ts)
+        ? new Date(ts).toLocaleTimeString("en-GB", {
+            hour: "2-digit",
+            minute: "2-digit",
+            timeZone: CLINICAL_TIMEZONE,
+          })
+        : "";
+      return {
+        timeShort,
+        timeLabel: formatClinicalTime(ts),
+        cgm: Number(r.cgm.toFixed(1)),
+        diet: r.diet?.trim() || "",
+        insulin: r.insulin?.trim() || "",
+      };
+    });
+    const events: { id: string; time: string; kind: "meal" | "insulin"; text: string }[] = [];
+    raw.forEach((r, idx) => {
+      const ts = r.timestamp || Date.parse(r.date);
+      const time = formatClinicalTime(ts) || r.date;
+      if (r.diet && r.diet.trim()) {
+        events.push({ id: `m-${idx}`, time, kind: "meal", text: r.diet.trim() });
+      }
+      if (r.insulin && r.insulin.trim()) {
+        events.push({ id: `i-${idx}`, time, kind: "insulin", text: r.insulin.trim() });
+      }
+    });
+    return { points, events };
+  }, [selectedDay, grouped]);
 
   return (
     <section className="rounded-2xl border border-clinical-border bg-clinical-surface p-5 shadow-clinical-card space-y-4">
@@ -499,51 +547,141 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
         </div>
       )}
 
-      {/* Selected Day Inspector */}
+      {/* Selected Day Inspector: Line Graph + Meals & Insulin Timeline */}
       {activeBucket && (
         <div
-          className={`flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3 text-xs ${
+          className={`rounded-2xl border p-4 space-y-4 ${
             activeBucket.count === 0
               ? "border-dashed border-slate-300 bg-slate-50 text-slate-700"
               : "border-clinical-border bg-clinical-ground text-clinical-ink"
           }`}
         >
-          <div className="flex items-start gap-2.5">
-            {activeBucket.count === 0 ? (
-              <AlertCircle className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
-            ) : (
-              <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
-            )}
-            <div className="space-y-0.5">
-              <div>
-                <strong>
-                  {activeBucket.weekday}, {activeBucket.dayLabel} {activeBucket.monthShort} ({activeBucket.isoDate})
-                </strong>
-              </div>
+          <div className="flex flex-wrap items-start justify-between gap-3 text-xs">
+            <div className="flex items-start gap-2.5">
               {activeBucket.count === 0 ? (
-                <p className="text-clinical-muted">
-                  {activeBucket.status === "upcoming"
-                    ? "Upcoming calendar day — new readings logged on this date will appear here automatically."
-                    : "No glucose readings recorded on this day. Use 'Log glucose / meal' below to fill this gap."}
-                </p>
+                <AlertCircle className="h-4 w-4 text-slate-500 shrink-0 mt-0.5" />
               ) : (
-                <p className="text-clinical-secondary">
-                  {activeBucket.count} CGM readings · Mean <strong>{activeBucket.mean?.toFixed(1)} mg/dL</strong> · Range{" "}
-                  <strong>{activeBucket.min?.toFixed(0)}–{activeBucket.max?.toFixed(0)} mg/dL</strong> · Time in Range{" "}
-                  <strong>{activeBucket.tirPct}%</strong>
-                  {activeBucket.mealCount > 0 ? ` · ${activeBucket.mealCount} meal log(s)` : ""}
-                  {activeBucket.insulinCount > 0 ? ` · ${activeBucket.insulinCount} insulin log(s)` : ""}
-                </p>
+                <CheckCircle2 className="h-4 w-4 text-emerald-600 shrink-0 mt-0.5" />
               )}
+              <div className="space-y-0.5">
+                <div className="text-sm font-bold text-clinical-ink">
+                  {activeBucket.weekday}, {activeBucket.dayLabel} {activeBucket.monthShort} ({activeBucket.isoDate})
+                </div>
+                {activeBucket.count === 0 ? (
+                  <p className="text-clinical-muted">
+                    {activeBucket.status === "upcoming"
+                      ? "Upcoming calendar day — new readings logged on this date will appear here automatically."
+                      : "No glucose readings recorded on this day. Go to My health → Log glucose / meal to fill this gap."}
+                  </p>
+                ) : (
+                  <p className="text-clinical-secondary">
+                    {activeBucket.count} CGM readings · Mean <strong>{activeBucket.mean?.toFixed(1)} mg/dL</strong> · Range{" "}
+                    <strong>{activeBucket.min?.toFixed(0)}–{activeBucket.max?.toFixed(0)} mg/dL</strong> · Time in Range{" "}
+                    <strong>{activeBucket.tirPct}%</strong>
+                  </p>
+                )}
+              </div>
             </div>
+            <button
+              type="button"
+              onClick={() => setSelectedDay(null)}
+              className="rounded-lg border border-clinical-border bg-white px-2.5 py-1 text-xs font-semibold text-clinical-primary hover:bg-clinical-subtleBg"
+            >
+              Close
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={() => setSelectedDay(null)}
-            className="text-xs font-semibold text-clinical-primary hover:underline"
-          >
-            Close
-          </button>
+
+          {activeBucket.count > 0 && (
+            <div className="grid gap-4 lg:grid-cols-3">
+              {/* Daily CGM Line Graph */}
+              <div className="rounded-xl border border-clinical-border bg-white p-3.5 lg:col-span-2">
+                <div className="mb-2 flex items-center justify-between text-xs">
+                  <span className="font-bold text-clinical-ink">24-Hour Glucose Curve (MYT)</span>
+                  <span className="text-clinical-muted">Target range: 70–180 mg/dL</span>
+                </div>
+                <div className="h-56 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart data={selectedDayDetails.points} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
+                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
+                      <ReferenceArea y1={70} y2={180} fill="#10b981" fillOpacity={0.08} />
+                      <ReferenceLine y={180} stroke="#d97706" strokeDasharray="4 4" />
+                      <ReferenceLine y={70} stroke="#e11d48" strokeDasharray="4 4" />
+                      <XAxis dataKey="timeShort" tick={{ fontSize: 11, fill: "#64748b" }} minTickGap={24} />
+                      <YAxis domain={[40, "auto"]} tick={{ fontSize: 11, fill: "#64748b" }} />
+                      <Tooltip
+                        content={({ active, payload }) => {
+                          if (!active || !payload?.length) return null;
+                          const pt = payload[0].payload as {
+                            timeLabel: string;
+                            cgm: number;
+                            diet: string;
+                            insulin: string;
+                          };
+                          return (
+                            <div className="rounded-xl border border-clinical-border bg-white p-2.5 text-xs shadow-md space-y-1">
+                              <div className="font-bold text-clinical-ink">{pt.timeLabel} · {pt.cgm} mg/dL</div>
+                              {pt.diet && <div className="text-teal-700">Meal: {pt.diet}</div>}
+                              {pt.insulin && <div className="text-blue-700">Insulin: {pt.insulin}</div>}
+                            </div>
+                          );
+                        }}
+                      />
+                      <Line
+                        type="monotone"
+                        dataKey="cgm"
+                        stroke="#0f766e"
+                        strokeWidth={2.2}
+                        dot={false}
+                        activeDot={{ r: 4 }}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </div>
+
+              {/* Meals & Insulin Taken on Selected Day */}
+              <div className="rounded-xl border border-clinical-border bg-white p-3.5 flex flex-col">
+                <div className="mb-2 flex items-center justify-between text-xs">
+                  <span className="font-bold text-clinical-ink">Meals &amp; Insulin Log</span>
+                  <span className="text-clinical-muted">{selectedDayDetails.events.length} entries</span>
+                </div>
+                {selectedDayDetails.events.length === 0 ? (
+                  <p className="text-xs text-clinical-muted py-4">
+                    No meal or insulin entries were recorded on this day.
+                  </p>
+                ) : (
+                  <div className="max-h-56 overflow-y-auto space-y-2 pr-1">
+                    {selectedDayDetails.events.map((ev) => (
+                      <div
+                        key={ev.id}
+                        className={`rounded-xl border p-2.5 text-xs ${
+                          ev.kind === "meal"
+                            ? "border-teal-200 bg-teal-50/60 text-teal-950"
+                            : "border-blue-200 bg-blue-50/60 text-blue-950"
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 font-semibold">
+                          <span className="inline-flex items-center gap-1">
+                            {ev.kind === "meal" ? (
+                              <Utensils className="h-3.5 w-3.5 text-teal-700" />
+                            ) : (
+                              <Syringe className="h-3.5 w-3.5 text-blue-700" />
+                            )}
+                            {ev.kind === "meal" ? "Meal" : "Insulin"}
+                          </span>
+                          <span className="inline-flex items-center gap-1 text-clinical-muted font-medium">
+                            <Clock className="h-3 w-3" />
+                            {ev.time}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-xs leading-snug">{ev.text}</p>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+            </div>
+          )}
         </div>
       )}
     </section>

@@ -11,7 +11,6 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { ProfileSettingsView } from "./ProfileSettingsView";
 import { HealthReportsSection } from "./HealthReportsSection";
-import { GlucoseCalendarBar } from "./GlucoseCalendarBar";
 import {
   RecordedMonitoring,
   RecordedReport,
@@ -415,7 +414,6 @@ export function PatientWorkspace({
                 )}
                 {page === "patient_monitoring" && (
                   <div className="space-y-5">
-                    <GlucoseCalendarBar patient={patient} />
                     <RecordedMonitoring
                       patient={patient}
                       onNavigate={navigate}

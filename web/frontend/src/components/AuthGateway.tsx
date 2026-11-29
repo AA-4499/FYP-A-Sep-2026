@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
-import { CheckCircle2, LogOut, RefreshCw } from "lucide-react";
+import { AlertTriangle, LogOut, RefreshCw } from "lucide-react";
 import { getSupabaseClient, clearSupabasePatientCache } from "../lib/supabase";
 import { accessErrorMessage, authErrorMessage, authSessionEventAction, fetchAccessState, isDoctorInvitationUrl } from "../lib/accountAuth";
 import type { AccessState } from "../lib/accountAuth";
@@ -354,8 +354,8 @@ function AccountStatus({
 }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-      <section className="w-full max-w-lg space-y-5 rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
-        <CheckCircle2 className="h-9 w-9 text-blue-600" />
+      <section className="w-full max-w-lg space-y-5 rounded-2xl border border-clinical-border bg-clinical-surface p-8 shadow-clinical-card">
+        <AlertTriangle className="h-9 w-9 text-amber-600" />
         <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
         <p className="text-sm leading-relaxed text-slate-500">{message}</p>
         {children}

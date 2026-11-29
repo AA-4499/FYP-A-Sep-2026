@@ -67,7 +67,7 @@ export function DoctorNotificationsBell({
         {totalUnread > 0 && (
           <span
             aria-hidden="true"
-            className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-[10px] font-bold text-white ring-2 ring-white"
+            className="absolute -right-1 -top-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-rose-600 px-1 text-xs font-bold text-white ring-2 ring-white"
           >
             {totalUnread > 9 ? "9+" : totalUnread}
           </span>
@@ -125,7 +125,7 @@ export function DoctorNotificationsBell({
                           <span className="text-xs font-semibold text-clinical-ink">
                             New recommendation for {pName}
                           </span>
-                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                          <span className="rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
                             Pending
                           </span>
                         </div>
@@ -173,7 +173,7 @@ export function DoctorNotificationsBell({
                             {alert.patientName}
                           </span>
                           <span
-                            className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                            className={`rounded-full px-2 py-0.5 text-xs font-bold ${
                               isLow
                                 ? "bg-rose-100 text-rose-800"
                                 : "bg-amber-100 text-amber-800"

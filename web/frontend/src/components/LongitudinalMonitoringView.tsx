@@ -626,33 +626,33 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
       {hasCGM && cgmSummary && (
         <div className="grid grid-cols-2 sm:grid-cols-5 gap-3 bg-white rounded-2xl border border-slate-200/90 shadow-sm p-4">
           <div className="space-y-0.5 border-r border-slate-100 pr-3">
-            <span className="text-[11px] text-slate-500 font-medium">Time In Range (TIR)</span>
+            <span className="text-xs text-slate-500 font-medium">Time In Range (TIR)</span>
             <p className="text-xl font-bold text-emerald-600">{clinicalValue(cgmSummary.timeInRangePct, '%')}</p>
-            <span className="text-[10px] text-slate-400">70-180 mg/dL target</span>
+            <span className="text-xs text-slate-400">70-180 mg/dL target</span>
           </div>
 
           <div className="space-y-0.5 border-r border-slate-100 pr-3">
-            <span className="text-[11px] text-slate-500 font-medium">Time Above Range</span>
+            <span className="text-xs text-slate-500 font-medium">Time Above Range</span>
             <p className="text-xl font-bold text-rose-600">{clinicalValue(cgmSummary.timeAboveRangePct, '%')}</p>
-            <span className="text-[10px] text-slate-400">&gt; 180 mg/dL</span>
+            <span className="text-xs text-slate-400">&gt; 180 mg/dL</span>
           </div>
 
           <div className="space-y-0.5 border-r border-slate-100 pr-3">
-            <span className="text-[11px] text-slate-500 font-medium">Time Below Range</span>
+            <span className="text-xs text-slate-500 font-medium">Time Below Range</span>
             <p className="text-xl font-bold text-amber-600">{clinicalValue(cgmSummary.timeBelowRangePct, '%')}</p>
-            <span className="text-[10px] text-slate-400">&lt; 70 mg/dL</span>
+            <span className="text-xs text-slate-400">&lt; 70 mg/dL</span>
           </div>
 
           <div className="space-y-0.5 border-r border-slate-100 pr-3">
-            <span className="text-[11px] text-slate-500 font-medium">Mean CGM Glucose</span>
+            <span className="text-xs text-slate-500 font-medium">Mean CGM Glucose</span>
             <p className="text-xl font-bold text-slate-900">{clinicalValue(cgmSummary.meanGlucose)} <span className="text-xs font-normal text-slate-500">mg/dL</span></p>
-            <span className="text-[10px] text-slate-400">{(cgmSummary.meanGlucose / 18.0182).toFixed(1)} mmol/L</span>
+            <span className="text-xs text-slate-400">{(cgmSummary.meanGlucose / 18.0182).toFixed(1)} mmol/L</span>
           </div>
 
           <div className="space-y-0.5">
-            <span className="text-[11px] text-slate-500 font-medium">Glycemic Variability</span>
+            <span className="text-xs text-slate-500 font-medium">Glycemic Variability</span>
             <p className="text-xl font-bold text-slate-800">{clinicalValue(cgmSummary.cvPct, '%')} <span className="text-xs font-normal text-slate-500">CV</span></p>
-            <span className="text-[10px] text-slate-400">Target &le; 36%</span>
+            <span className="text-xs text-slate-400">Target &le; 36%</span>
           </div>
         </div>
       )}
@@ -697,7 +697,7 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
                 <div className="flex flex-col gap-1">
                   <label
                     htmlFor="agp-date-range"
-                    className="text-[10px] font-medium text-slate-500"
+                    className="text-xs font-medium text-slate-500"
                   >
                     Reporting period
                   </label>
@@ -717,7 +717,7 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
                 </div>
               ) : (
                 <div className="relative flex flex-col gap-1">
-                  <label className="text-[10px] font-medium text-slate-500">
+                  <label className="text-xs font-medium text-slate-500">
                     Select CGM date
                   </label>
 
@@ -867,7 +867,7 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
                           weekdays:
                             'flex',
                           weekday:
-                            'w-9 text-center text-[11px] font-medium text-slate-400',
+                            'w-9 text-center text-xs font-medium text-slate-400',
                           week:
                             'mt-1 flex w-full',
                           day:
@@ -887,12 +887,12 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
 
                       <div className="mt-3 flex items-center gap-2 border-t border-slate-100 pt-3">
                         <span className="h-2 w-2 rounded-full bg-blue-600" />
-                        <p className="text-[10px] text-slate-500">
+                        <p className="text-xs text-slate-500">
                           Selected date
                         </p>
 
                         <span className="ml-auto h-2 w-2 rounded-full bg-slate-300" />
-                        <p className="text-[10px] text-slate-500">
+                        <p className="text-xs text-slate-500">
                           No CGM data
                         </p>
                       </div>
@@ -904,7 +904,7 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
               <div className="flex flex-col gap-1">
                 <label
                   htmlFor="agp-view-mode"
-                  className="text-[10px] font-medium text-slate-500"
+                  className="text-xs font-medium text-slate-500"
                 >
                   Chart view
                 </label>
@@ -927,7 +927,7 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
               </div>
 
               <div className="rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2">
-                <p className="text-[10px] font-medium text-emerald-700">
+                <p className="text-xs font-medium text-emerald-700">
                   {selectedAgpView === 'day'
                     ? 'Daily mean glucose'
                     : 'Mean glucose'}
@@ -946,7 +946,7 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
 
         {hasCGM && agpHasData ? (
           <>
-            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-[11px] text-slate-600">
+            <div className="flex flex-wrap items-center gap-x-5 gap-y-2 text-xs text-slate-600">
               {selectedAgpView === 'range' ? (
                 <>
                   {(
@@ -1946,7 +1946,7 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-3 border-t border-slate-100">
               <div className="rounded-xl bg-slate-50 p-3">
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   Time in Range
                 </p>
                 <p className="text-xl font-bold text-emerald-600 mt-1">
@@ -1954,13 +1954,13 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
                   ? '—'
                   : `${agpMetrics.tir.toFixed(1)}%`}
                 </p>
-                <p className="text-[10px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   70-180 mg/dL
                 </p>
               </div>
 
               <div className="rounded-xl bg-slate-50 p-3">
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   Time Above Range
                 </p>
                 <p className="text-xl font-bold text-rose-600 mt-1">
@@ -1968,13 +1968,13 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
                   ? '—'
                   : `${agpMetrics.tar.toFixed(1)}%`}
                 </p>
-                <p className="text-[10px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   Above 180 mg/dL
                 </p>
               </div>
 
               <div className="rounded-xl bg-slate-50 p-3">
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   Time Below Range
                 </p>
                 <p className="text-xl font-bold text-amber-600 mt-1">
@@ -1982,13 +1982,13 @@ export const LongitudinalMonitoringView: React.FC<LongitudinalMonitoringViewProp
                   ? '—'
                   : `${agpMetrics.tbr.toFixed(1)}%`}
                 </p>
-                <p className="text-[10px] text-slate-400">
+                <p className="text-xs text-slate-400">
                   Below 70 mg/dL
                 </p>
               </div>
             </div>
 
-            <p className="text-[10px] text-slate-400 leading-relaxed">
+            <p className="text-xs text-slate-400 leading-relaxed">
               Percentile bands summarize observed glucose readings at each
               time of day. Gaps indicate intervals without readings.
               The display uses the available readings; confirm the intended

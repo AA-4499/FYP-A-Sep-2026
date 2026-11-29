@@ -11,6 +11,7 @@ import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
 import { ProfileSettingsView } from "./ProfileSettingsView";
 import { HealthReportsSection } from "./HealthReportsSection";
+import { GlucoseCalendarBar } from "./GlucoseCalendarBar";
 import {
   RecordedMonitoring,
   RecordedReport,
@@ -240,7 +241,7 @@ export function PatientWorkspace({
       ? data.summary["Type of Diabetes"]
       : "";
   return (
-    <div className="min-h-screen bg-slate-50 p-3 font-sans text-slate-900 sm:p-5 lg:p-7">
+    <div className="min-h-screen bg-clinical-ground p-3 font-sans text-slate-900 sm:p-5 lg:p-7">
       <div className="mx-auto flex max-w-[1680px] flex-col items-start gap-5 lg:flex-row lg:gap-6">
         <Sidebar
           mode="patient"
@@ -262,7 +263,7 @@ export function PatientWorkspace({
                     {formatWorkspaceTitle(displayName, "patient")}
                   </h1>
                   {patient?.hasContinuousCGM && (
-                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
+                    <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-xs font-bold text-emerald-700">
                       CGM readings available
                     </span>
                   )}
@@ -274,7 +275,7 @@ export function PatientWorkspace({
                     : ""}
                 </p>
                 {recordId && (
-                  <p className="mt-1 break-all text-[11px] font-semibold text-clinical-primary">
+                  <p className="mt-1 break-all text-xs font-semibold text-clinical-primary">
                     Patient No. {recordId}
                   </p>
                 )}
@@ -414,6 +415,7 @@ export function PatientWorkspace({
                 )}
                 {page === "patient_monitoring" && (
                   <div className="space-y-5">
+                    <GlucoseCalendarBar patient={patient} />
                     <RecordedMonitoring
                       patient={patient}
                       onNavigate={navigate}

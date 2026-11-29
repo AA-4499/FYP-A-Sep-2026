@@ -585,11 +585,11 @@ export const KnowledgeGraphView: React.FC<Props> = ({
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
         <div>
           <div className="mb-2 flex flex-wrap items-center gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[11px] font-bold text-teal-800">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-800">
               <Network className="h-3.5 w-3.5" />
               Doctor workspace
             </span>
-            <span className={"rounded-full border px-2.5 py-1 text-[11px] font-semibold " + (assignmentsError ? "border-rose-200 bg-rose-50 text-rose-800" : assignmentsLoading ? "border-amber-200 bg-amber-50 text-amber-800" : "border-teal-200 bg-teal-50 text-teal-800")}>
+            <span className={"rounded-full border px-2.5 py-1 text-xs font-semibold " + (assignmentsError ? "border-rose-200 bg-rose-50 text-rose-800" : assignmentsLoading ? "border-amber-200 bg-amber-50 text-amber-800" : "border-teal-200 bg-teal-50 text-teal-800")}>
               {assignmentsLoading ? "Loading assigned patients…" : assignmentsError ? "Patient assignments unavailable" : assignedIds.length + " assigned patient" + (assignedIds.length === 1 ? "" : "s")}
             </span>
           </div>
@@ -630,23 +630,23 @@ export const KnowledgeGraphView: React.FC<Props> = ({
               <option key={id} value={id}>{patient?.name || "Patient " + id} - {id}</option>
             ))}
           </select>
-          <span className="mt-2 block text-[11px] leading-5 text-slate-500">Only patient IDs assigned to this Doctor account are selectable.</span>
+          <span className="mt-2 block text-xs leading-5 text-slate-500">Only patient IDs assigned to this Doctor account are selectable.</span>
         </label>
         <div className="grid gap-3 sm:grid-cols-3">
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <span className="text-xs font-semibold text-slate-400">Patient</span>
             <p className="mt-2 truncate text-base font-bold text-slate-900">{selectedPatient?.name || (patientId ? "Patient " + patientId : "No selection")}</p>
-            <p className="mt-1 truncate text-[11px] text-slate-500">{patientId || "Select an assigned record"}</p>
+            <p className="mt-1 truncate text-xs text-slate-500">{patientId || "Select an assigned record"}</p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <span className="text-xs font-semibold text-slate-400">Graph nodes</span>
             <p className="mt-2 text-2xl font-bold text-slate-900">{nodeCount}</p>
-            <p className="mt-1 text-[11px] text-slate-500">{activeTab === "changes" ? "Proposal queue" : activeTab === "sources" ? "Bibliography entries" : activeTab === "patient" ? "Patient and recorded conditions" : "Shared medical concepts"}</p>
+            <p className="mt-1 text-xs text-slate-500">{activeTab === "changes" ? "Proposal queue" : activeTab === "sources" ? "Bibliography entries" : activeTab === "patient" ? "Patient and recorded conditions" : "Shared medical concepts"}</p>
           </div>
           <div className="rounded-2xl border border-slate-200 bg-white p-4">
             <span className="text-xs font-semibold text-slate-400">Relationships</span>
             <p className="mt-2 text-2xl font-bold text-slate-900">{edgeCount}</p>
-            <p className="mt-1 text-[11px] text-slate-500">{activeTab === "changes" ? "Separate from published Aura graph" : activeTab === "sources" ? "Source registry" : activeTab === "clinical" ? (clinicalGraph?.stats.reviewedEdges ?? 0) + " reviewed · " + (clinicalGraph?.stats.candidateEdges ?? 0) + " candidates" : "Recorded graph relationships"}</p>
+            <p className="mt-1 text-xs text-slate-500">{activeTab === "changes" ? "Separate from published Aura graph" : activeTab === "sources" ? "Source registry" : activeTab === "clinical" ? (clinicalGraph?.stats.reviewedEdges ?? 0) + " reviewed · " + (clinicalGraph?.stats.candidateEdges ?? 0) + " candidates" : "Recorded graph relationships"}</p>
           </div>
         </div>
       </div>
@@ -703,7 +703,7 @@ export const KnowledgeGraphView: React.FC<Props> = ({
                   Full citation metadata resolved from the checked-in project bibliography. Source IDs are matched against the sourceRefs stored on the shared clinical concepts and relationships.
                 </p>
               </div>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-[11px] font-semibold text-slate-600">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-3 py-1.5 text-xs font-semibold text-slate-600">
                 <BookOpen className="h-3.5 w-3.5" /> Read only
               </span>
             </div>
@@ -717,7 +717,7 @@ export const KnowledgeGraphView: React.FC<Props> = ({
               />
             </label>
             {sources && (
-              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-slate-500">
+              <div className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
                 <span>{sources.totalReferences} bibliography entries</span>
                 <span>Registry version {sources.version}</span>
                 <span className="break-all">SHA-256 {sources.sha256}</span>
@@ -736,8 +736,8 @@ export const KnowledgeGraphView: React.FC<Props> = ({
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
                         <div className="flex flex-wrap items-center gap-2">
-                          <span className="rounded-md bg-slate-100 px-2 py-1 text-[11px] font-bold text-slate-700">{source.ref}</span>
-                          {source.kind && <span className="text-[11px] text-slate-500">{source.kind}</span>}
+                          <span className="rounded-md bg-slate-100 px-2 py-1 text-xs font-bold text-slate-700">{source.ref}</span>
+                          {source.kind && <span className="text-xs text-slate-500">{source.kind}</span>}
                         </div>
                         <h3 className="mt-2 text-sm font-bold leading-6 text-slate-900">{source.title}</h3>
                         <p className="mt-1 text-xs leading-5 text-slate-600">{source.authors}</p>
@@ -762,7 +762,7 @@ export const KnowledgeGraphView: React.FC<Props> = ({
                     {source.note && <p className="mt-3 rounded-xl border border-amber-100 bg-amber-50/60 p-3 text-xs leading-5 text-slate-700">{source.note}</p>}
                     {source.projectCitationAsSupplied && <p className="mt-3 text-xs leading-5 text-slate-500">Project citation as supplied: {source.projectCitationAsSupplied}</p>}
                     <div className="mt-4 border-t border-slate-100 pt-3">
-                      <div className="flex flex-wrap gap-4 text-[11px] text-slate-500">
+                      <div className="flex flex-wrap gap-4 text-xs text-slate-500">
                         <span>{usage.concepts.length} concepts reference this source</span>
                         <span>{usage.relationships.length} relationships reference this source</span>
                       </div>
@@ -776,7 +776,7 @@ export const KnowledgeGraphView: React.FC<Props> = ({
               {filteredSources.length === 0 && <div className="rounded-2xl border border-dashed border-slate-200 bg-white p-8 text-center text-sm text-slate-500">No sources match this search.</div>}
             </div>
           )}
-          <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-[11px] leading-5 text-slate-500">
+          <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-5 text-slate-500">
             Bibliographic metadata and source links are displayed for traceability. This page does not independently verify the full publication, grant text-mining permission, or approve any relationship for AI use. Editing and review decisions are not available here.
           </p>
         </div>
@@ -802,8 +802,8 @@ export const KnowledgeGraphView: React.FC<Props> = ({
               )}
             </div>
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-100 px-4 py-3">
-              <span className="text-[11px] text-slate-500">{filteredNodes.length} nodes visible, {visibleEdges.length} connecting relationships</span>
-              <button type="button" onClick={() => { setSearch(""); setSelectedNodeId(nodes[0]?.id || ""); const cy = cyRef.current; if (cy) { cy.nodes().style("display", "element"); cy.edges().style("display", "element"); cy.fit(cy.elements(), 32); } }} className="text-[11px] font-semibold text-teal-800 hover:underline">Reset view</button>
+              <span className="text-xs text-slate-500">{filteredNodes.length} nodes visible, {visibleEdges.length} connecting relationships</span>
+              <button type="button" onClick={() => { setSearch(""); setSelectedNodeId(nodes[0]?.id || ""); const cy = cyRef.current; if (cy) { cy.nodes().style("display", "element"); cy.edges().style("display", "element"); cy.fit(cy.elements(), 32); } }} className="text-xs font-semibold text-teal-800 hover:underline">Reset view</button>
             </div>
           </section>
 
@@ -814,7 +814,7 @@ export const KnowledgeGraphView: React.FC<Props> = ({
               <div className="mt-4 space-y-2">
                 {(selectedNode?.details || []).map((detail) => (
                   <div key={detail.label} className="rounded-xl bg-slate-50 px-3 py-2.5">
-                    <p className="text-[10px] font-medium text-slate-500">{detail.label}</p>
+                    <p className="text-xs font-medium text-slate-500">{detail.label}</p>
                     <p className="mt-1 break-words text-xs font-semibold text-slate-800">{detail.value}</p>
                   </div>
                 ))}
@@ -823,7 +823,7 @@ export const KnowledgeGraphView: React.FC<Props> = ({
             <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
               <div className="flex items-center justify-between gap-2">
                 <h3 className="text-sm font-bold text-slate-900">Connected relationships</h3>
-                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-bold text-slate-600">{connectedEdges.length}</span>
+                <span className="rounded-full bg-slate-100 px-2 py-0.5 text-xs font-bold text-slate-600">{connectedEdges.length}</span>
               </div>
               <div className="mt-3 space-y-2">
                 {connectedEdges.map((edge) => {
@@ -832,11 +832,11 @@ export const KnowledgeGraphView: React.FC<Props> = ({
                   return (
                     <button key={edge.id} type="button" onClick={() => { setSelectedNodeId(otherId); const cy = cyRef.current; const element = cy?.getElementById(otherId); if (cy && element && element.length > 0) { cy.center(element); cy.zoom(Math.min(1.1, cy.maxZoom())); } }} className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-100 px-3 py-2.5 text-left transition hover:border-teal-200 hover:bg-teal-50/60">
                       <span className="min-w-0">
-                        <span className="block text-[11px] font-semibold text-slate-800">{edge.label}</span>
-                        <span className="mt-1 block truncate text-[11px] text-slate-500">{other?.label || otherId}</span>
-                        <span className="mt-1 block text-[10px] font-semibold text-slate-500">{edge.status.replace(/_/g, " ")}</span>
-                        {edge.sourceRefs.length > 0 && <span className="mt-1 block text-[10px] text-slate-500">Sources: {edge.sourceRefs.join(", ")}</span>}
-                        {edge.evidenceNote && <span className="mt-1 block text-[10px] leading-4 text-slate-500">{edge.evidenceNote}</span>}
+                        <span className="block text-xs font-semibold text-slate-800">{edge.label}</span>
+                        <span className="mt-1 block truncate text-xs text-slate-500">{other?.label || otherId}</span>
+                        <span className="mt-1 block text-xs font-semibold text-slate-500">{edge.status.replace(/_/g, " ")}</span>
+                        {edge.sourceRefs.length > 0 && <span className="mt-1 block text-xs text-slate-500">Sources: {edge.sourceRefs.join(", ")}</span>}
+                        {edge.evidenceNote && <span className="mt-1 block text-xs leading-4 text-slate-500">{edge.evidenceNote}</span>}
                       </span>
                       <ArrowRight className="h-3.5 w-3.5 shrink-0 text-slate-400" />
                     </button>
@@ -870,7 +870,7 @@ export const KnowledgeGraphView: React.FC<Props> = ({
               <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
                 <div className="flex items-center justify-between gap-3">
                   <h2 className="text-base font-bold text-slate-900">Summary</h2>
-                  <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-[10px] font-bold text-teal-800">
+                  <span className="rounded-full border border-teal-200 bg-teal-50 px-2.5 py-1 text-xs font-bold text-teal-800">
                     {analysis.provider === "openai" ? "AI model" : "Rules-based graph reader"}
                     {analysis.model ? " · " + analysis.model : ""}
                   </span>
@@ -884,7 +884,7 @@ export const KnowledgeGraphView: React.FC<Props> = ({
                     ["Candidates excluded", analysis.contextStats.candidateRelationshipsExcluded ?? 0],
                   ].map(([label, value]) => (
                     <div key={String(label)} className="rounded-xl bg-slate-50 p-3">
-                      <p className="text-[10px] font-medium text-slate-500">{label}</p>
+                      <p className="text-xs font-medium text-slate-500">{label}</p>
                       <p className="mt-1 text-xl font-bold text-slate-900">{value}</p>
                     </div>
                   ))}
@@ -904,7 +904,7 @@ export const KnowledgeGraphView: React.FC<Props> = ({
                   </ul>
                 </section>
               </div>
-              <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-[11px] leading-5 text-slate-500"><Info className="mr-1 inline h-3.5 w-3.5" />{analysis.safetyNote}</p>
+              <p className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs leading-5 text-slate-500"><Info className="mr-1 inline h-3.5 w-3.5" />{analysis.safetyNote}</p>
             </>
           )}
           {!analysis && !analysisLoading && !analysisError && <div className="rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-500">Select “Analyse graph” to produce a summary grounded in the selected patient graph and the shared clinical concept graph.</div>}
@@ -912,8 +912,8 @@ export const KnowledgeGraphView: React.FC<Props> = ({
       )}
 
       <div className="flex flex-col gap-2 rounded-xl border border-slate-200 bg-white px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-        <p className="text-[11px] leading-5 text-slate-500"><span className="font-semibold text-slate-700">Data boundaries:</span> patient graphs are returned only after the backend confirms a doctor assignment. The browser never connects to Aura directly.</p>
-        <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold text-slate-400"><Workflow className="h-3.5 w-3.5" /> Neo4j Aura · Supabase assignments</span>
+        <p className="text-xs leading-5 text-slate-500"><span className="font-semibold text-slate-700">Data boundaries:</span> patient graphs are returned only after the backend confirms a doctor assignment. The browser never connects to Aura directly.</p>
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-400"><Workflow className="h-3.5 w-3.5" /> Neo4j Aura · Supabase assignments</span>
       </div>
     </section>
   );

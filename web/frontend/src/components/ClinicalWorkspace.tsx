@@ -15,7 +15,7 @@ import type { Patient, NavigationModule } from "../types";
 import { clinicalValue } from "../lib/clinicalData";
 
 const panel =
-  "rounded-3xl border border-clinical-border bg-clinical-surface p-5 shadow-clinical-card sm:p-6";
+  "rounded-2xl border border-clinical-border bg-clinical-surface p-5 shadow-clinical-card sm:p-6";
 const action =
   "inline-flex items-center justify-center gap-2 rounded-xl bg-clinical-primary px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-clinical-primaryHover active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary";
 const observed = (value: unknown) =>
@@ -62,7 +62,7 @@ function Metric({
 }) {
   return (
     <div className={panel}>
-      <p className="text-[11px] font-semibold text-slate-500">{label}</p>
+      <p className="text-xs font-semibold text-slate-500">{label}</p>
       <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900">
         {value}
       </p>
@@ -175,7 +175,7 @@ export function PatientRegistry({
                     >
                       {p.name}
                     </button>
-                    <p className="mt-1 text-[10px] text-slate-400">
+                    <p className="mt-1 text-xs text-slate-400">
                       {p.condition || "Condition not recorded"}
                     </p>
                   </td>
@@ -269,7 +269,7 @@ export function PatientSnapshot({
             </p>
           </div>
         </div>
-        <p className="mt-5 rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-500">
+        <p className="mt-5 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">
           No validated complication-risk probability, organ stress score, or
           clinician assessment is stored in this record. Those results are not
           inferred from a single laboratory measurement.

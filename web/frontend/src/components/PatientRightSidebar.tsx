@@ -406,7 +406,7 @@ export function PatientRightSidebar({
         isExtended ? "lg:w-[520px] xl:w-[580px]" : "lg:w-[350px] xl:w-[380px]"
       }`}
     >
-      <div className="flex flex-col rounded-3xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-5">
+      <div className="flex flex-col rounded-2xl border border-slate-200/90 bg-white p-4 shadow-sm sm:p-5">
         {/* Top Header */}
         <div className="flex items-center justify-between border-b border-slate-100 pb-3.5">
           <div className="flex items-center gap-2 min-w-0">
@@ -425,7 +425,7 @@ export function PatientRightSidebar({
                   ? "Clinical Knowledge Graph"
                   : recommendationMode === "personalized" ? "Recommendations & Knowledge Graph" : "Patient Recommendations"}
               </h2>
-              <p className="text-[10px] font-medium text-slate-500 truncate">
+              <p className="text-xs font-medium text-slate-500 truncate">
                 {!canViewKnowledgeGraph
                   ? recommendationMode === "personalized" ? "Live health-data suggestions" : "Doctor-Approved Guidance"
                   : recommendationMode === "personalized" ? "Health data, Digital Twin & reviewed graph context" : "Clinician & Patient Workspace"}
@@ -460,7 +460,7 @@ export function PatientRightSidebar({
               <Lightbulb className="h-3.5 w-3.5 text-teal-600" />
               <span>Recommendations</span>
               {recommendations.length > 0 && (
-                <span className="rounded-full bg-teal-100 px-1.5 py-0.5 text-[9px] font-bold text-teal-800">
+                <span className="rounded-full bg-teal-100 px-1.5 py-0.5 text-xs font-bold text-teal-800">
                   {recommendations.length}
                 </span>
               )}
@@ -488,15 +488,15 @@ export function PatientRightSidebar({
             {/* Header / Filter bar */}
             <div className="flex flex-col gap-2.5">
               <div className="flex items-center justify-between">
-                <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-slate-600">
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-600">
                   {recommendationMode === "personalized" ? <Sparkles className="h-3.5 w-3.5 text-teal-600" /> : <ShieldCheck className="h-3.5 w-3.5 text-teal-600" />}
                   {recommendationMode === "personalized" ? "Updated from your data" : "Approved by Care Team"}
                 </span>
-                <span className="text-[11px] font-medium text-slate-400">
+                <span className="text-xs font-medium text-slate-400">
                   {filteredRecommendations.length} of {recommendations.length} {recommendations.length === 1 ? "item" : "items"}
                 </span>
               </div>
-              {recommendationMode === "personalized" && recommendationsUpdatedAt && <p className="-mt-1 text-[10px] text-slate-400">Last recalculated {recommendationsUpdatedAt}</p>}
+              {recommendationMode === "personalized" && recommendationsUpdatedAt && <p className="-mt-1 text-xs text-slate-400">Last recalculated {recommendationsUpdatedAt}</p>}
 
               {/* Search input if multiple recommendations */}
               {recommendations.length > 2 && (
@@ -519,7 +519,7 @@ export function PatientRightSidebar({
                   <button
                     type="button"
                     onClick={() => setRecCategoryFilter("all")}
-                    className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
+                    className={`rounded-lg px-2 py-0.5 text-xs font-semibold transition ${
                       recCategoryFilter === "all"
                         ? "bg-teal-700 text-white"
                         : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -532,7 +532,7 @@ export function PatientRightSidebar({
                       key={cat}
                       type="button"
                       onClick={() => setRecCategoryFilter(cat)}
-                      className={`rounded-lg px-2 py-0.5 text-[10px] font-semibold transition ${
+                      className={`rounded-lg px-2 py-0.5 text-xs font-semibold transition ${
                         recCategoryFilter === cat
                           ? "bg-teal-700 text-white"
                           : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -562,10 +562,10 @@ export function PatientRightSidebar({
                       className="rounded-2xl border border-teal-100/90 bg-teal-50/20 p-3.5 transition hover:border-teal-300 hover:bg-teal-50/40"
                     >
                       <div className="flex flex-wrap items-center justify-between gap-1.5">
-                        <span className="rounded-full bg-teal-100/70 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                        <span className="rounded-full bg-teal-100/70 px-2 py-0.5 text-xs font-bold text-teal-800">
                           {rec.category || "Clinical"}
                         </span>
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
+                        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
                           {recommendationMode === "personalized" ? <Sparkles className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
                           {recommendationMode === "personalized" ? "Data-based" : "Approved"}
                         </span>
@@ -579,20 +579,20 @@ export function PatientRightSidebar({
                       </p>
 
                       {isExpanded && (rec.rationale || rec.timing || rec.basis?.length || rec.knowledgeLinks?.length) && (
-                        <div className="mt-2.5 rounded-xl border border-slate-200/80 bg-white p-2.5 text-[11px] leading-relaxed text-slate-600">
+                        <div className="mt-2.5 rounded-xl border border-slate-200/80 bg-white p-2.5 text-xs leading-relaxed text-slate-600">
                           {rec.timing && <><p className="font-semibold text-slate-700">When:</p><p className="mt-0.5 text-slate-500">{rec.timing}</p></>}
                           {rec.rationale && <><p className="mt-1.5 font-semibold text-slate-700">{recommendationMode === "personalized" ? "Why it is suggested:" : "Clinical rationale:"}</p><p className="mt-0.5 text-slate-500">{rec.rationale}</p></>}
                           {!!rec.basis?.length && <ul className="mt-1.5 list-disc space-y-0.5 pl-4 text-slate-500">{rec.basis.map((item, index) => <li key={`${rec.id}-basis-${index}`}>{item}</li>)}</ul>}
                           {!!rec.knowledgeLinks?.length && <p className="mt-1.5 text-purple-700">Related to {rec.knowledgeLinks.length} reviewed Knowledge Graph relationship{rec.knowledgeLinks.length === 1 ? "" : "s"}.</p>}
                           {rec.priority && (
-                            <p className="mt-1 text-[10px] font-medium text-teal-700">
+                            <p className="mt-1 text-xs font-medium text-teal-700">
                               Priority: {rec.priority}
                             </p>
                           )}
                         </div>
                       )}
 
-                      <div className="mt-3 flex items-center justify-between border-t border-teal-100/60 pt-2 text-[10px] text-slate-400">
+                      <div className="mt-3 flex items-center justify-between border-t border-teal-100/60 pt-2 text-xs text-slate-400">
                         <span>{recommendationMode === "personalized" ? "Updates with your forecast" : "Shared by your care team"}</span>
                         <button
                           type="button"
@@ -619,7 +619,7 @@ export function PatientRightSidebar({
                 <h3 className="mt-3 text-xs font-bold text-slate-800">
                   No recommendations yet
                 </h3>
-                <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
+                <p className="mt-1 text-xs leading-relaxed text-slate-500">
                   When your clinician reviews your glucose levels and publishes advice, it will appear here.
                 </p>
               </div>
@@ -656,7 +656,7 @@ export function PatientRightSidebar({
             <div className="flex items-center justify-between">
               <div>
                 <span className="text-xs font-bold text-slate-900">Personal Health Graph</span>
-                <p className="text-[10px] text-slate-500">Recorded conditions and measurements</p>
+                <p className="text-xs text-slate-500">Recorded conditions and measurements</p>
               </div>
               <div className="flex items-center gap-1">
                 <button
@@ -708,7 +708,7 @@ export function PatientRightSidebar({
                   key={chip.id}
                   type="button"
                   onClick={() => setSelectedCategory(chip.id)}
-                  className={`rounded-lg px-2 py-1 text-[10px] font-semibold transition ${
+                  className={`rounded-lg px-2 py-1 text-xs font-semibold transition ${
                     selectedCategory === chip.id
                       ? "bg-purple-100 text-purple-900 font-bold"
                       : "bg-slate-100 text-slate-600 hover:bg-slate-200"
@@ -729,7 +729,7 @@ export function PatientRightSidebar({
                 role="img"
                 aria-label="Interactive patient knowledge graph"
               />
-              <div className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[9px] font-medium text-slate-500 shadow-sm">
+              <div className="pointer-events-none absolute bottom-2 right-2 rounded-md bg-white border border-slate-200 px-2 py-0.5 text-xs font-medium text-slate-500 shadow-sm">
                 Tap node to inspect
               </div>
             </div>
@@ -756,17 +756,17 @@ export function PatientRightSidebar({
                       {selectedNode.label}
                     </h4>
                   </div>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-semibold text-slate-600 border border-slate-200 shrink-0">
+                  <span className="rounded-full bg-white px-2 py-0.5 text-xs font-semibold text-slate-600 border border-slate-200 shrink-0">
                     {selectedNode.kind}
                   </span>
                 </div>
 
-                <p className="mt-1.5 text-[11px] leading-relaxed text-slate-600">
+                <p className="mt-1.5 text-xs leading-relaxed text-slate-600">
                   {selectedNode.description}
                 </p>
 
                 {selectedNode.details.length > 0 && (
-                  <dl className="mt-2.5 grid grid-cols-2 gap-1.5 border-t border-slate-200/70 pt-2 text-[10px]">
+                  <dl className="mt-2.5 grid grid-cols-2 gap-1.5 border-t border-slate-200/70 pt-2 text-xs">
                     {selectedNode.details.map((detail) => (
                       <div key={detail.label} className="min-w-0">
                         <dt className="text-slate-400 truncate">{detail.label}</dt>
@@ -781,7 +781,7 @@ export function PatientRightSidebar({
             )}
 
             {/* Legend */}
-            <div className="flex flex-wrap items-center justify-between gap-1.5 text-[10px] text-slate-500 pt-1">
+            <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs text-slate-500 pt-1">
               <span className="flex items-center gap-1">
                 <span className="h-2 w-2 rounded-full bg-teal-600" /> Patient
               </span>

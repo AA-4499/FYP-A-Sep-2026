@@ -408,12 +408,12 @@ export function HealthReportsSection({
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <span className="text-xs font-bold text-clinical-ink">{rep.title}</span>
-                    <span className="rounded-full bg-white border border-clinical-border px-2 py-0.5 text-[11px] text-clinical-secondary">
+                    <span className="rounded-full bg-white border border-clinical-border px-2 py-0.5 text-xs text-clinical-secondary">
                       {rep.report_type}
                     </span>
                     <span className="text-xs text-clinical-muted">{rep.report_date}</span>
                     {rep.verified_by_doctor && (
-                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
+                      <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 px-2 py-0.5 text-xs font-semibold text-emerald-700">
                         <CheckCircle2 className="h-3 w-3" />
                         Verified
                       </span>

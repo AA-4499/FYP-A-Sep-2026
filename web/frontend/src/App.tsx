@@ -13,6 +13,7 @@ import { PatientHomeView } from "./components/PatientHomeView";
 import { PatientRightSidebar } from "./components/PatientRightSidebar";
 import { ProfileSettingsView } from "./components/ProfileSettingsView";
 import { HealthReportsSection } from "./components/HealthReportsSection";
+import { GlucoseCalendarBar } from "./components/GlucoseCalendarBar";
 import { DoctorRecommendationManager } from "./components/DoctorRecommendationManager";
 import { createDemoRecommendations } from "./data/knowledgeGraphDemoData";
 import { buildPatientRecommendations, type PatientKnowledgeGraph } from "./lib/patientRecommendations";
@@ -295,7 +296,7 @@ function Workspace({
   const settings = page === "doctor_settings" || page === "patient_settings";
   const overview = page === "doctor_overview";
   return (
-    <div className="min-h-screen bg-slate-50 p-3 font-sans text-slate-900 sm:p-5 lg:p-7">
+    <div className="min-h-screen bg-clinical-ground p-3 font-sans text-slate-900 sm:p-5 lg:p-7">
       <div className="mx-auto flex max-w-[1700px] flex-col items-start gap-5 lg:flex-row lg:gap-6">
         <Sidebar
           mode={mode}
@@ -388,7 +389,7 @@ function Workspace({
           {!patient && !overview && !settings && page !== "doctor_knowledge_graph" && page !== "patient_knowledge_graph" && (
             <section
               role="status"
-              className="rounded-3xl border border-slate-200 bg-white p-8"
+              className="rounded-2xl border border-slate-200 bg-white p-8"
             >
               <h1 className="text-lg font-bold">
                 {loading
@@ -493,6 +494,7 @@ function Workspace({
                 "monitoring",
               ].includes(page) && (
                 <div className="space-y-5">
+                  <GlucoseCalendarBar patient={patient} />
                   <RecordedMonitoring
                     key={patient.id}
                     patient={patient}

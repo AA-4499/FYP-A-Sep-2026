@@ -112,24 +112,24 @@ export const TopBar: React.FC<TopBarProps> = ({
                       className="w-full text-left px-3 py-2 flex items-center justify-between hover:bg-slate-50 transition text-slate-700"
                     >
                       <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center text-[10px] font-bold">
+                        <span className="w-6 h-6 rounded-full bg-blue-50 text-blue-700 flex items-center justify-center text-xs font-bold">
                           {p.avatarInitials}
                         </span>
                         <div>
                           <div className="flex items-center gap-1.5">
                             <strong className="text-slate-900">{p.name}</strong>
                             {p.hasContinuousCGM && (
-                              <span className="px-1.5 py-0.5 rounded text-[8px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                              <span className="px-1.5 py-0.5 rounded text-xs font-bold bg-blue-50 text-blue-700 border border-blue-200">
                                 CGM recorded
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] text-slate-400">
+                          <span className="text-xs text-slate-400">
                             {p.id}
                           </span>
                         </div>
                       </div>
-                      <span className="text-[10px] text-slate-500 font-semibold">
+                      <span className="text-xs text-slate-500 font-semibold">
                         HbA1c:{" "}
                         {Number.isFinite(p.hba1c)
                           ? p.hba1c + "%"
@@ -154,12 +154,12 @@ export const TopBar: React.FC<TopBarProps> = ({
                 {currentPatient.name}
               </h2>
               {currentPatient.hasContinuousCGM ? (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
+                <span className="px-2 py-0.5 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200 flex items-center gap-1">
                   <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse" />
                   <span>Recorded CGM</span>
                 </span>
               ) : (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200">
+                <span className="px-2 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-600 border border-slate-200">
                   Admission Labs Only
                 </span>
               )}

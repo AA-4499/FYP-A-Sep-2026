@@ -116,7 +116,7 @@ export function KGPermissionAdminView() {
           <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th className="py-2 pr-4">User UUID</th><th className="py-2 pr-4">Permission</th><th className="py-2 pr-4">Granted by</th><th className="py-2">Reason</th></tr></thead><tbody>{permissions.map((item, i) => <tr key={item.user_id + item.permission} className="border-t border-slate-100"><td className="max-w-56 break-all py-3 pr-4 font-mono">{item.user_id}</td><td className="py-3 pr-4 font-semibold">{item.permission.replace("kg_", "")}</td><td className="max-w-48 break-all py-3 pr-4 font-mono">{item.granted_by}</td><td className="py-3 text-slate-600">{item.reason}</td></tr>)}</tbody></table></div>
         )}
       </section>
-      <p className="rounded-xl border border-slate-200 bg-white p-3 text-[11px] leading-5 text-slate-500">These permissions control proposal review access only. Curator publication and Aura rollback are intentionally not enabled in this release.</p>
+      <p className="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-500">These permissions control proposal review access only. Curator publication and Aura rollback are intentionally not enabled in this release.</p>
     </div>
   );
 }

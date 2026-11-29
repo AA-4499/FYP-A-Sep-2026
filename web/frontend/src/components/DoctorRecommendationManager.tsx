@@ -198,7 +198,7 @@ export function DoctorRecommendationManager({
                   <div className="text-xs font-bold text-clinical-ink">{item.title}</div>
                   <p className="mt-0.5 text-xs text-clinical-secondary">{item.patient_message}</p>
                 </div>
-                <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                <span className="shrink-0 rounded-full bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-800">
                   Auto
                 </span>
               </div>

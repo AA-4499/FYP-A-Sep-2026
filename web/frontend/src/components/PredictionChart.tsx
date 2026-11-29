@@ -376,42 +376,47 @@ export function PredictionChart({
             {forecastStart && Number.isFinite(instant(forecastStart)) && (
               <ReferenceLine x={instant(forecastStart)} stroke="#64748b" strokeDasharray="4 4" label={{ value: 'Forecast begins', position: 'insideTopLeft', fontSize: 10, fill: '#475569' }} />
             )}
-            {plottedEvents.map((event, index) => (
-              <React.Fragment key={event.id ?? `${event.kind}-${event.time}-${index}`}>
-                {event.kind === "activity" &&
+            {plottedEvents
+              .filter(
+                (event) =>
+                  event.kind === "activity" &&
                   typeof event.durationMinutes === "number" &&
                   event.durationMinutes > 0 &&
-                  last && (
-                    <ReferenceArea
-                      x1={event.time}
-                      x2={Math.min(
-                        event.time + event.durationMinutes * 60000,
-                        last.timestamp,
-                      )}
-                      fill={event.color}
-                      fillOpacity={0.1}
-                      ifOverflow="discard"
-                    />
+                  last,
+              )
+              .map((event, index) => (
+                <ReferenceArea
+                  key={`area-${event.id ?? `${event.kind}-${event.time}-${index}`}`}
+                  x1={event.time}
+                  x2={Math.min(
+                    event.time + event.durationMinutes! * 60000,
+                    last!.timestamp,
                   )}
-                <ReferenceLine
-                  x={event.time}
-                  stroke={event.color}
-                  strokeWidth={1.8}
-                  strokeDasharray="3 3"
+                  fill={event.color}
+                  fillOpacity={0.12}
                   ifOverflow="discard"
-                  label={{
-                    value: `${event.shortLabel ?? event.kind} ${clock(event.time)}`,
-                    position: "insideTop",
-                    dy: 4 + (event.slot % 4) * 15,
-                    fontSize: 10,
-                    fontWeight: 600,
-                    fill: event.color,
-                    stroke: "#ffffff",
-                    strokeWidth: 3,
-                    paintOrder: "stroke",
-                  }}
                 />
-              </React.Fragment>
+              ))}
+            {plottedEvents.map((event, index) => (
+              <ReferenceLine
+                key={`line-${event.id ?? `${event.kind}-${event.time}-${index}`}`}
+                x={event.time}
+                stroke={event.color}
+                strokeWidth={2}
+                strokeDasharray="4 3"
+                ifOverflow="discard"
+                label={{
+                  value: `${event.shortLabel ?? event.kind} ${clock(event.time)}`,
+                  position: "insideBottom",
+                  dy: -6 - (event.slot % 4) * 16,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  fill: event.color,
+                  stroke: "#ffffff",
+                  strokeWidth: 4,
+                  paintOrder: "stroke",
+                }}
+              />
             ))}
             {series.map((item) => (
               <Line

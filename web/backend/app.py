@@ -40,6 +40,12 @@ from services.clinical_knowledge_graph_service import (
     ClinicalKnowledgeGraphUnavailableError,
     get_clinical_knowledge_graph,
 )
+from services.kg_sync_service import (
+    delete_clinical_concept,
+    sync_approved_proposal_to_neo4j,
+    upsert_clinical_concept,
+    upsert_clinical_relationship,
+)
 from models.training.supabase_io import SupabaseStorageError
 from services.patient_assignment_service import (
     PatientAssignmentUnavailableError,
@@ -340,13 +346,69 @@ def doctor_review_kg_change_proposal(proposal_id: str):
             payload.get("decision"),
             payload.get("note"),
         )
-        return jsonify({"proposal": proposal, "published": False})
+        synced = False
+        if str(payload.get("decision") or "").lower() == "approve":
+            synced = sync_approved_proposal_to_neo4j(proposal)
+        return jsonify({"proposal": proposal, "published": synced, "neo4jSynced": synced})
     except PermissionError as exc:
         return jsonify({"error": str(exc)}), 403
     except KGProposalValidationError as exc:
         return jsonify({"error": str(exc)}), 400
     except KGChangeManagementUnavailableError as exc:
         app.logger.warning("KG review decision unavailable: %s", type(exc).__name__)
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.route("/api/doctor/knowledge-graph/concepts", methods=["POST"])
+@require_auth(frozenset({"doctor"}))
+def doctor_upsert_kg_concept():
+    """Create or update a :MedicalConcept node in Neo4j Aura (doctor-only)."""
+    payload = request.get_json(silent=True) or {}
+    try:
+        saved = upsert_clinical_concept(
+            name=str(payload.get("name") or ""),
+            category=str(payload.get("category") or "Clinical Concept"),
+            description=str(payload.get("description") or ""),
+            source_refs=payload.get("sourceRefs"),
+        )
+        return jsonify({"concept": saved, "synced": True}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except ClinicalKnowledgeGraphUnavailableError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.route("/api/doctor/knowledge-graph/concepts/<path:concept_name>", methods=["DELETE"])
+@require_auth(frozenset({"doctor"}))
+def doctor_delete_kg_concept(concept_name: str):
+    """Retire/remove a :MedicalConcept node from Neo4j Aura (doctor-only)."""
+    try:
+        result = delete_clinical_concept(concept_name)
+        return jsonify(result)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except ClinicalKnowledgeGraphUnavailableError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.route("/api/doctor/knowledge-graph/relationships", methods=["POST"])
+@require_auth(frozenset({"doctor"}))
+def doctor_upsert_kg_relationship():
+    """Create or update a clinical relationship between two :MedicalConcept nodes in Neo4j Aura."""
+    payload = request.get_json(silent=True) or {}
+    try:
+        saved = upsert_clinical_relationship(
+            source_name=str(payload.get("sourceName") or ""),
+            predicate=str(payload.get("predicate") or ""),
+            target_name=str(payload.get("targetName") or ""),
+            evidence_note=str(payload.get("evidenceNote") or ""),
+            evidence_status=str(payload.get("evidenceStatus") or "reviewed"),
+            source_refs=payload.get("sourceRefs"),
+        )
+        return jsonify({"relationship": saved, "synced": True}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except ClinicalKnowledgeGraphUnavailableError as exc:
         return jsonify({"error": str(exc)}), 503
 
 

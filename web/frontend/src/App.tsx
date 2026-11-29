@@ -329,6 +329,7 @@ function Workspace({
             userDisplayName={myProfile?.full_name}
             userAvatarColor={myProfile?.avatar_color}
             onOpenProfile={() => navigate("doctor_profile")}
+            onOpenSettings={() => navigate(mode === "doctor" ? "doctor_settings" : "patient_settings")}
             pendingRecommendations={pendingDoctorRecs}
             onOpenPatientFromAlert={(pid) => {
               openPatient(pid);

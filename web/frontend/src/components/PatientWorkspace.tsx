@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
-import { PanelRightClose, RefreshCw } from "lucide-react";
+import { ChevronDown, PanelRightClose, RefreshCw, Settings, User as UserIcon } from "lucide-react";
 import { getSupabaseClient } from "../lib/supabase";
 import { loadPatientDashboard } from "../lib/patientDashboard";
 import type { PatientDashboardData } from "../lib/patientDashboard";
@@ -178,6 +178,7 @@ export function PatientWorkspace({
 
   const [myProfile, setMyProfile] = useState<UserProfilePreference | null>(null);
   const [approvedRecs, setApprovedRecs] = useState<StoredRecommendation[]>([]);
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   useEffect(() => {
     loadMyProfile().then(setMyProfile).catch(() => {});
@@ -290,20 +291,58 @@ export function PatientWorkspace({
                 />
                 Refresh
               </button>
-              <button
-                type="button"
-                onClick={() => navigate("patient_profile")}
-                aria-label="Open my profile"
-                className="flex items-center gap-2 rounded-xl border border-transparent px-2 py-1 hover:border-slate-200 hover:bg-slate-50 transition"
-              >
-                <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${avatarColorClass(myProfile?.avatar_color || "blue")}`}>
-                  {profileInitials(displayName, "P")}
-                </span>
-                <span className="text-left hidden sm:block">
-                  <span className="block text-xs font-bold text-slate-900">{displayName}</span>
-                  <span className="block text-[10px] text-slate-500">My profile</span>
-                </span>
-              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  onClick={() => setIsProfileMenuOpen((prev) => !prev)}
+                  aria-label={`${displayName} workspace menu`}
+                  aria-expanded={isProfileMenuOpen}
+                  className="flex items-center gap-2 rounded-xl border border-transparent px-2 py-1 hover:border-slate-200 hover:bg-slate-50 transition"
+                >
+                  <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${avatarColorClass(myProfile?.avatar_color || "blue")}`}>
+                    {profileInitials(displayName, "P")}
+                  </span>
+                  <span className="text-left hidden sm:block">
+                    <span className="block text-xs font-bold text-slate-900">{displayName}</span>
+                  </span>
+                  <ChevronDown className="h-3 w-3 text-slate-400" />
+                </button>
+                {isProfileMenuOpen && (
+                  <>
+                    <div className="fixed inset-0 z-40" onClick={() => setIsProfileMenuOpen(false)} />
+                    <div className="absolute right-0 top-10 z-50 w-52 rounded-xl border border-clinical-border bg-clinical-surface py-1.5 shadow-clinical-dropdown text-xs space-y-1">
+                      <div className="border-b border-clinical-borderSubtle px-3 py-1.5">
+                        <strong className="block truncate font-bold text-clinical-ink">
+                          {formatWorkspaceTitle(displayName, "patient")}
+                        </strong>
+                        <span className="text-xs text-clinical-muted break-all">{user.email}</span>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigate("patient_profile");
+                          setIsProfileMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-clinical-secondary hover:bg-clinical-subtleBg"
+                      >
+                        <UserIcon className="h-3.5 w-3.5 text-clinical-primary" />
+                        <span>My profile</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigate("patient_settings");
+                          setIsProfileMenuOpen(false);
+                        }}
+                        className="flex w-full items-center gap-2 px-3 py-2 text-left text-clinical-secondary hover:bg-clinical-subtleBg"
+                      >
+                        <Settings className="h-3.5 w-3.5 text-clinical-primary" />
+                        <span>Settings</span>
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
             </div>
           </header>
           <ErrorBoundary key={page}>
@@ -423,7 +462,7 @@ export function PatientWorkspace({
             recommendations={approvedSidebarRecommendations}
             recommendationMode="care_team"
             recommendationsUpdatedAt={recommendationsUpdatedAt}
-            canViewKnowledgeGraph={false}
+            canViewKnowledgeGraph={true}
             pendingReviewNotice={
               recommendations.length > 0 && approvedSidebarRecommendations.length === 0
                 ? "New suggestions from your latest glucose data have been sent to your doctor for review and will appear here once approved."

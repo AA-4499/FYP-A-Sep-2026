@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { LayoutDashboard, Users, Activity, FileText, Settings, Share2, ArrowLeft, Menu, X, PanelLeftClose, User, Heart, LogOut } from "lucide-react";
+import { LayoutDashboard, Users, Activity, FileText, Share2, ArrowLeft, Menu, X, PanelLeftClose, Heart, LogOut } from "lucide-react";
 import type { NavigationModule } from "../types";
 
 interface SidebarProps {
@@ -54,16 +54,12 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode, activeModule, onSelectMo
     { id: "doctor_patients", label: "Patient management", icon: Users },
     ...(canViewKnowledgeGraph ? [{ id: "doctor_knowledge_graph" as const, label: "Knowledge graph", icon: Share2 }] : []),
     { id: "doctor_reports", label: "Reports", icon: FileText },
-    { id: "doctor_profile", label: "My profile", icon: User },
-    { id: "doctor_settings", label: "Settings", icon: Settings },
   ] : [
     { id: "patient_home", label: "Home", icon: LayoutDashboard },
-    { id: "patient_profile", label: "My profile", icon: User },
     { id: "patient_monitoring", label: "My health", icon: Activity },
     { id: "patient_digital_twin", label: "My digital twin", icon: Heart },
     { id: "patient_lab_results", label: "Prediction history", icon: FileText },
     { id: "patient_reports", label: "Reports", icon: FileText },
-    { id: "patient_settings", label: "Settings", icon: Settings },
   ];
 
   return (

@@ -98,11 +98,11 @@ test('Patient Home retains recorded information and hides Doctor-only simulation
   assert.doesNotMatch(html, /What-if simulation|Open digital twin|Current risk|Simulated HbA1c/);
 });
 
-test('Patient sidebar retains the original navigation without a care-team switch', async () => {
+test('Patient sidebar retains the core health navigation without profile/settings clutter or care-team switch', async () => {
   const { Sidebar } = await componentModule('Sidebar');
   const html = renderToStaticMarkup(React.createElement(Sidebar, { mode: 'patient', activeModule: 'patient_home', selfService: true, onSelectModule() {}, onReturnToCareTeam() {} }));
-  for (const label of ['Home', 'My profile', 'My health', 'My digital twin', 'Reports']) assert.ok(html.includes(label), label);
-  assert.doesNotMatch(html, /Doctor dashboard|ShanghaiT2DM Cohort|Risk prediction|Knowledge graph|My recommendations/);
+  for (const label of ['Home', 'My health', 'My digital twin', 'Prediction history', 'Reports']) assert.ok(html.includes(label), label);
+  assert.doesNotMatch(html, /Doctor dashboard|ShanghaiT2DM Cohort|Risk prediction|Knowledge graph|My recommendations|My profile|Settings/);
 });
 
 
@@ -119,5 +119,6 @@ test('Doctor sidebar has no Digital twin entry, including authorized accounts an
   const doctor = renderToStaticMarkup(React.createElement(Sidebar, {mode:'doctor',activeModule:'doctor_overview',canViewPredictions:true,onSelectModule(){}}));
   assert.doesNotMatch(hidden, /Digital twin/);
   assert.doesNotMatch(doctor, /Digital twin/);
-  for (const label of ['Overview', 'Patient management', 'Reports', 'Settings']) assert.ok(doctor.includes(label), label);
+  for (const label of ['Overview', 'Patient management', 'Reports']) assert.ok(doctor.includes(label), label);
+  assert.doesNotMatch(doctor, /My profile|Settings/);
 });

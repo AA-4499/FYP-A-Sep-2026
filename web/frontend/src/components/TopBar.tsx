@@ -6,6 +6,7 @@ import {
   ChevronDown,
   KeyRound,
   Database,
+  Settings,
 } from "lucide-react";
 import type { Patient } from "../types";
 import { DoctorNotificationsBell } from "./DoctorNotificationsBell";
@@ -32,6 +33,7 @@ interface TopBarProps {
   userDisplayName?: string;
   userAvatarColor?: AvatarColor;
   onOpenProfile?: () => void;
+  onOpenSettings?: () => void;
   pendingRecommendations?: StoredRecommendation[];
   onOpenPatientFromAlert?: (patientId: string) => void;
 }
@@ -49,6 +51,7 @@ export const TopBar: React.FC<TopBarProps> = ({
   userDisplayName,
   userAvatarColor = "teal",
   onOpenProfile,
+  onOpenSettings,
   pendingRecommendations = [],
   onOpenPatientFromAlert,
 }) => {
@@ -257,6 +260,18 @@ export const TopBar: React.FC<TopBarProps> = ({
                 >
                   <User className="w-3.5 h-3.5 text-clinical-primary" />
                   <span>My profile</span>
+                </button>
+              )}
+              {onOpenSettings && (
+                <button
+                  onClick={() => {
+                    onOpenSettings();
+                    setIsProfileMenuOpen(false);
+                  }}
+                  className="w-full text-left px-3 py-2 hover:bg-clinical-subtleBg flex items-center gap-2 text-clinical-secondary focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-clinical-primary"
+                >
+                  <Settings className="w-3.5 h-3.5 text-clinical-primary" />
+                  <span>Settings</span>
                 </button>
               )}
               {isDemo && (

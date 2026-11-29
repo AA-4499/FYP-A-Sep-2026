@@ -10,6 +10,7 @@ import {
   ExternalLink,
   Info,
   Network,
+  Pencil,
   RefreshCw,
   Search,
   ShieldCheck,
@@ -20,6 +21,7 @@ import type { Patient } from "../types";
 import { getSupabaseClient } from "../lib/supabase";
 import { getKnowledgeGraphApiUrl } from "../lib/knowledgeGraphApi";
 import { KnowledgeGraphChangesView } from "./KnowledgeGraphChangesView";
+import { DoctorKGEditPanel } from "./DoctorKGEditPanel";
 
 interface Props {
   patients: Patient[];
@@ -28,7 +30,7 @@ interface Props {
   onPreviewPatientView: (patientId: string) => void;
 }
 
-type TabId = "patient" | "clinical" | "analysis" | "sources" | "changes";
+type TabId = "patient" | "clinical" | "analysis" | "sources" | "changes" | "edit";
 type NodeRecord = {
   id: string;
   label: string;
@@ -551,10 +553,32 @@ export const KnowledgeGraphView: React.FC<Props> = ({
     return result;
   }, [sources, clinicalGraph]);
 
-  const currentLoading = activeTab === "changes" ? false : activeTab === "patient" ? patientGraphLoading : activeTab === "clinical" ? clinicalGraphLoading : activeTab === "sources" ? sourcesLoading : analysisLoading;
-  const currentError = activeTab === "changes" ? "" : activeTab === "patient" ? patientGraphError : activeTab === "clinical" ? clinicalGraphError : activeTab === "sources" ? sourcesError : analysisError;
+  const currentLoading = activeTab === "changes" || activeTab === "edit" ? false : activeTab === "patient" ? patientGraphLoading : activeTab === "clinical" ? clinicalGraphLoading : activeTab === "sources" ? sourcesLoading : analysisLoading;
+  const currentError = activeTab === "changes" || activeTab === "edit" ? "" : activeTab === "patient" ? patientGraphError : activeTab === "clinical" ? clinicalGraphError : activeTab === "sources" ? sourcesError : analysisError;
   const nodeCount = activeTab === "changes" ? "—" : activeTab === "sources" ? sources?.totalReferences ?? 0 : activeTab === "patient" ? patientGraph?.stats.total_nodes ?? 0 : clinicalGraph?.stats.totalNodes ?? 0;
   const edgeCount = activeTab === "changes" ? "—" : activeTab === "sources" ? 0 : activeTab === "patient" ? patientGraph?.stats.total_edges ?? 0 : clinicalGraph?.stats.totalEdges ?? 0;
+
+  const existingConceptNames = useMemo(
+    () => (clinicalGraph?.nodes ?? []).map((n) => n.name).sort(),
+    [clinicalGraph],
+  );
+
+  const mutateKG = async (path: string, method: "POST" | "DELETE", body?: Record<string, unknown>) => {
+    const client = getSupabaseClient();
+    const session = client ? (await client.auth.getSession()).data.session : null;
+    if (!session) throw new Error("Sign in as a Doctor to edit the clinical knowledge graph.");
+    const res = await fetch(`${getKnowledgeGraphApiUrl()}${path}`, {
+      method,
+      headers: {
+        Authorization: `Bearer ${session.access_token}`,
+        ...(body ? { "Content-Type": "application/json" } : {}),
+      },
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || "Could not update Neo4j knowledge graph.");
+    setRefreshKey((v) => v + 1);
+  };
 
   return (
     <section className="space-y-5">
@@ -648,6 +672,10 @@ export const KnowledgeGraphView: React.FC<Props> = ({
           <ClipboardList className="h-4 w-4" />
           Change proposals
         </button>
+        <button type="button" onClick={() => setActiveTab("edit")} className={"inline-flex items-center gap-2 border-b-2 px-4 py-3 text-sm font-semibold " + (activeTab === "edit" ? "border-teal-600 text-teal-800" : "border-transparent text-slate-500 hover:text-slate-800")}>
+          <Pencil className="h-4 w-4" />
+          Edit graph
+        </button>
       </div>
 
       {currentError && (
@@ -656,7 +684,14 @@ export const KnowledgeGraphView: React.FC<Props> = ({
         </div>
       )}
 
-      {activeTab === "changes" ? (
+      {activeTab === "edit" ? (
+        <DoctorKGEditPanel
+          existingConcepts={existingConceptNames}
+          onSaveConcept={(payload) => mutateKG("/api/doctor/knowledge-graph/concepts", "POST", payload)}
+          onSaveRelationship={(payload) => mutateKG("/api/doctor/knowledge-graph/relationships", "POST", payload)}
+          onDeleteConcept={(name) => mutateKG(`/api/doctor/knowledge-graph/concepts/${encodeURIComponent(name)}`, "DELETE")}
+        />
+      ) : activeTab === "changes" ? (
         <KnowledgeGraphChangesView />
       ) : activeTab === "sources" ? (
         <div className="space-y-4">

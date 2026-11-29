@@ -45,6 +45,8 @@ interface PatientRightSidebarProps {
   isOpen?: boolean;
   onClose?: () => void;
   defaultTab?: SidebarTab;
+  doctorControlsSlot?: React.ReactNode;
+  pendingReviewNotice?: string;
 }
 
 interface GraphNodeData {
@@ -99,6 +101,8 @@ export function PatientRightSidebar({
   isOpen = true,
   onClose,
   defaultTab = "recommendations",
+  doctorControlsSlot,
+  pendingReviewNotice,
 }: PatientRightSidebarProps) {
   // If canViewKnowledgeGraph is false, active tab is strictly "recommendations"
   const [activeTab, setActiveTab] = useState<SidebarTab>(
@@ -618,6 +622,18 @@ export function PatientRightSidebar({
                 <p className="mt-1 text-[11px] leading-relaxed text-slate-500">
                   When your clinician reviews your glucose levels and publishes advice, it will appear here.
                 </p>
+              </div>
+            )}
+
+            {doctorControlsSlot && (
+              <div className="rounded-2xl border border-clinical-border bg-clinical-ground/60 p-3">
+                {doctorControlsSlot}
+              </div>
+            )}
+
+            {pendingReviewNotice && (
+              <div className="rounded-xl border border-amber-200 bg-amber-50 p-2.5 text-xs text-amber-900">
+                {pendingReviewNotice}
               </div>
             )}
 

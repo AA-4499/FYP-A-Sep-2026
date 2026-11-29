@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from "react";
-import { LayoutDashboard, Users, Activity, FileText, Settings, Share2, ArrowLeft, Menu, X, PanelLeftClose, User, Heart } from "lucide-react";
+import { LayoutDashboard, Users, Activity, FileText, Settings, Share2, ArrowLeft, Menu, X, PanelLeftClose, User, Heart, LogOut } from "lucide-react";
 import type { NavigationModule } from "../types";
 
 interface SidebarProps {
@@ -7,13 +7,16 @@ interface SidebarProps {
   activeModule: NavigationModule;
   onSelectModule: (module: NavigationModule) => void;
   onReturnToCareTeam?: () => void;
+  onSignOut?: () => void;
+  signOutLabel?: string;
+  workspaceTitle?: string;
   currentPatientName?: string;
   selfService?: boolean;
   canViewPredictions?: boolean;
   canViewKnowledgeGraph?: boolean;
 }
 
-export const Sidebar: React.FC<SidebarProps> = ({ mode, activeModule, onSelectModule, onReturnToCareTeam, currentPatientName, selfService = false, canViewKnowledgeGraph = false }) => {
+export const Sidebar: React.FC<SidebarProps> = ({ mode, activeModule, onSelectModule, onReturnToCareTeam, onSignOut, signOutLabel = "Sign out", workspaceTitle, currentPatientName, selfService = false, canViewKnowledgeGraph = false }) => {
   const [desktopOpen, setDesktopOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const panel = useRef<HTMLElement>(null);
@@ -51,6 +54,7 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode, activeModule, onSelectMo
     { id: "doctor_patients", label: "Patient management", icon: Users },
     ...(canViewKnowledgeGraph ? [{ id: "doctor_knowledge_graph" as const, label: "Knowledge graph", icon: Share2 }] : []),
     { id: "doctor_reports", label: "Reports", icon: FileText },
+    { id: "doctor_profile", label: "My profile", icon: User },
     { id: "doctor_settings", label: "Settings", icon: Settings },
   ] : [
     { id: "patient_home", label: "Home", icon: LayoutDashboard },
@@ -81,11 +85,27 @@ export const Sidebar: React.FC<SidebarProps> = ({ mode, activeModule, onSelectMo
             <PanelLeftClose size={18} />
           </button>
         </div>
+        {doctor && workspaceTitle && <p className="mt-4 truncate text-xs font-medium text-clinical-muted">{workspaceTitle}</p>}
         {!doctor && currentPatientName && <p className="mt-5 truncate text-sm font-medium text-clinical-secondary">{currentPatientName}</p>}
-        <nav className="sidebar-menu mt-7 flex flex-col gap-1.5">
+        <nav className="sidebar-menu mt-6 flex flex-col gap-1.5">
           {items.map(({ id, label, icon: Icon }) => <button key={id} type="button" aria-current={activeModule === id ? "page" : undefined} onClick={() => { onSelectModule(id); if (mobileOpen) closeMobile(); }} className={`flex w-full items-center gap-3 rounded-xl px-3 py-3 text-left text-[13px] leading-6 font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary active:scale-[0.98] ${activeModule === id ? doctor ? "bg-clinical-primarySubtle text-clinical-primary font-semibold border border-clinical-primaryBorder" : "bg-clinical-accentSubtle text-clinical-accent font-semibold" : "text-clinical-secondary hover:bg-clinical-subtleBg hover:text-clinical-ink"}`}><Icon size={18} className="shrink-0" /><span>{label}</span></button>)}
         </nav>
         {!doctor && onReturnToCareTeam && !selfService && <button type="button" onClick={() => { onReturnToCareTeam(); if (mobileOpen) closeMobile(); }} className="mt-7 flex w-full items-center gap-2 border-t border-clinical-border px-3 pt-5 text-sm font-medium text-clinical-secondary hover:text-clinical-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary"><ArrowLeft size={16} />Doctor dashboard</button>}
+        {onSignOut && (
+          <div className="mt-6 border-t border-clinical-border pt-4">
+            <button
+              type="button"
+              onClick={() => {
+                if (mobileOpen) closeMobile();
+                onSignOut();
+              }}
+              className="flex w-full items-center gap-2.5 rounded-xl px-3 py-2.5 text-left text-xs font-semibold text-clinical-secondary hover:bg-rose-50 hover:text-rose-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary transition"
+            >
+              <LogOut size={16} className="shrink-0" />
+              <span>{signOutLabel}</span>
+            </button>
+          </div>
+        )}
       </aside>
     </div>
   );

@@ -18,6 +18,7 @@ export type AdminModule =
 export type DoctorModule =
   | "doctor_overview"
   | "doctor_patients"
+  | "doctor_profile"
   | "doctor_monitoring"
   | "doctor_knowledge_graph"
   | "doctor_reports"

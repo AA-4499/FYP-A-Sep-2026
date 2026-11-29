@@ -1,13 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
-import { ChevronDown, LogOut, PanelRightClose, RefreshCw } from "lucide-react";
+import { PanelRightClose, RefreshCw } from "lucide-react";
 import { getSupabaseClient } from "../lib/supabase";
 import { loadPatientDashboard } from "../lib/patientDashboard";
 import type { PatientDashboardData } from "../lib/patientDashboard";
 import type { NavigationModule } from "../types";
 import { LabResultsView } from "./LabResultsView";
 import { FontSizeSettings } from "./FontSizeSettings";
+import { ErrorBoundary } from "./ErrorBoundary";
 import { Sidebar } from "./Sidebar";
+import { ProfileSettingsView } from "./ProfileSettingsView";
+import { HealthReportsSection } from "./HealthReportsSection";
 import {
   RecordedMonitoring,
   RecordedReport,
@@ -21,6 +24,19 @@ import { listPredictionResults } from "../lib/predictionResults";
 import type { GlucoseForecast } from "../lib/forecast";
 import { buildPatientRecommendations, type PatientKnowledgeGraph } from "../lib/patientRecommendations";
 import { loadPatientKnowledgeGraph } from "../lib/patientKnowledgeGraph";
+import {
+  avatarColorClass,
+  formatWorkspaceTitle,
+  loadMyProfile,
+  profileInitials,
+  type UserProfilePreference,
+} from "../lib/profilePreferences";
+import {
+  enqueueAutoRecommendations,
+  listPatientRecommendations,
+  mapStoredToSidebarRecommendation,
+  type StoredRecommendation,
+} from "../lib/recommendationsApi";
 
 const card =
   "rounded-2xl border border-clinical-border bg-clinical-surface p-5 shadow-clinical-card sm:p-6";
@@ -160,6 +176,13 @@ export function PatientWorkspace({
     return () => { cancelled = true; };
   }, [patient?.id, patient?.condition, retry]);
 
+  const [myProfile, setMyProfile] = useState<UserProfilePreference | null>(null);
+  const [approvedRecs, setApprovedRecs] = useState<StoredRecommendation[]>([]);
+
+  useEffect(() => {
+    loadMyProfile().then(setMyProfile).catch(() => {});
+  }, [user.id]);
+
   const handleForecastUpdate = useCallback((forecast: GlucoseForecast | null, updatedAt: string | null) => {
     setLatestForecast(forecast);
     setForecastUpdatedAt(updatedAt);
@@ -170,6 +193,28 @@ export function PatientWorkspace({
     knowledgeGraph,
     forecastSavedAt: forecastUpdatedAt,
   }) : [], [patient, latestForecast, knowledgeGraph, forecastUpdatedAt]);
+
+  useEffect(() => {
+    if (!patient?.id) {
+      setApprovedRecs([]);
+      return;
+    }
+    listPatientRecommendations(patient.id).then(setApprovedRecs).catch(() => {});
+  }, [patient?.id, retry]);
+
+  useEffect(() => {
+    if (!patient?.id || !recommendations.length) return;
+    enqueueAutoRecommendations(patient.id, recommendations)
+      .then(() => listPatientRecommendations(patient.id).then(setApprovedRecs))
+      .catch(() => {});
+  }, [patient?.id, recommendations]);
+
+  const approvedSidebarRecommendations = useMemo(
+    () => approvedRecs.filter((r) => r.status === "approved").map(mapStoredToSidebarRecommendation),
+    [approvedRecs],
+  );
+  const displayName = myProfile?.full_name || name;
+
   useEffect(() => {
     setRecommendationsUpdatedAt(new Date().toLocaleTimeString());
   }, [patient, latestForecast, knowledgeGraph, forecastUpdatedAt]);
@@ -200,24 +245,20 @@ export function PatientWorkspace({
           mode="patient"
           activeModule={page}
           onSelectModule={navigate}
-          currentPatientName={name}
+          currentPatientName={displayName}
+          onSignOut={onExit}
           selfService
         />
         <main className="w-full min-w-0 flex-1 space-y-5">
           <header className="flex flex-col justify-between gap-4 rounded-2xl border border-slate-200/90 bg-white p-3.5 shadow-sm sm:flex-row sm:items-center sm:p-4">
             <div className="flex min-w-0 items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-blue-100 text-xs font-bold text-blue-700">
-                {name
-                  .split(/\s+/)
-                  .slice(0, 2)
-                  .map((part) => part[0])
-                  .join("")
-                  .toUpperCase()}
+              <div className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-xs font-bold ${avatarColorClass(myProfile?.avatar_color || "blue")}`}>
+                {profileInitials(displayName, "P")}
               </div>
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <h1 className="text-sm font-bold leading-tight sm:text-base">
-                    {name}
+                    {formatWorkspaceTitle(displayName, "patient")}
                   </h1>
                   {patient?.hasContinuousCGM && (
                     <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-bold text-emerald-700">
@@ -232,7 +273,7 @@ export function PatientWorkspace({
                     : ""}
                 </p>
                 {recordId && (
-                  <p className="mt-1 break-all text-[11px] font-semibold text-purple-600">
+                  <p className="mt-1 break-all text-[11px] font-semibold text-clinical-primary">
                     Patient No. {recordId}
                   </p>
                 )}
@@ -249,37 +290,23 @@ export function PatientWorkspace({
                 />
                 Refresh
               </button>
-              <details className="relative">
-                <summary
-                  aria-label="Patient account menu"
-                  className="flex cursor-pointer list-none items-center gap-2 rounded-xl px-2 py-1 hover:bg-slate-50"
-                >
-                  <span className="flex h-7 w-7 items-center justify-center rounded-full bg-slate-800 text-xs font-bold text-white">
-                    P
-                  </span>
-                  <span>
-                    <span className="block text-xs font-bold">Patient</span>
-                    <span className="block text-[10px] text-slate-400">
-                      Personal workspace
-                    </span>
-                  </span>
-                  <ChevronDown className="h-3 w-3 text-slate-400" />
-                </summary>
-                <div className="absolute right-0 top-10 z-50 w-56 rounded-xl border border-slate-200 bg-white p-3 shadow-lg">
-                  <p className="break-all border-b border-slate-100 pb-3 text-xs text-slate-500">
-                    {user.email}
-                  </p>
-                  <button
-                    onClick={onExit}
-                    className="mt-3 flex items-center gap-2 text-xs font-semibold text-slate-700"
-                  >
-                    <LogOut className="h-3.5 w-3.5" />
-                    Sign out
-                  </button>
-                </div>
-              </details>
+              <button
+                type="button"
+                onClick={() => navigate("patient_profile")}
+                aria-label="Open my profile"
+                className="flex items-center gap-2 rounded-xl border border-transparent px-2 py-1 hover:border-slate-200 hover:bg-slate-50 transition"
+              >
+                <span className={`flex h-7 w-7 items-center justify-center rounded-full text-xs font-bold ${avatarColorClass(myProfile?.avatar_color || "blue")}`}>
+                  {profileInitials(displayName, "P")}
+                </span>
+                <span className="text-left hidden sm:block">
+                  <span className="block text-xs font-bold text-slate-900">{displayName}</span>
+                  <span className="block text-[10px] text-slate-500">My profile</span>
+                </span>
+              </button>
             </div>
           </header>
+          <ErrorBoundary key={page}>
           {page === "patient_settings" && <FontSizeSettings />}
           {authError && (
             <p
@@ -326,40 +353,39 @@ export function PatientWorkspace({
                   <PatientHomeView patient={patient} onNavigate={navigate} />
                 )}
                 {page === "patient_profile" && (
-                  <section className={card}>
-                    <h2 className="text-lg font-bold">My profile</h2>
-                    <dl className="mt-5 grid gap-5 text-sm sm:grid-cols-2">
-                      {[
-                        ["Full name", name],
-                        ["Email", user.email || "Not provided"],
-                        ["Role", "Patient"],
-                        ["Email status", "Confirmed"],
-                        ["Patient Number", recordId || "Being set up"],
-                        [
-                          "Care team doctor",
+                  <ProfileSettingsView
+                    profile={myProfile}
+                    roleLabel="Patient"
+                    onProfileUpdated={setMyProfile}
+                    extraMeta={[
+                      { label: "Email", value: user.email || "Not provided" },
+                      { label: "Role", value: "Patient" },
+                      { label: "Patient Number", value: recordId || "Being set up" },
+                      {
+                        label: "Care team doctor",
+                        value:
                           data.assigned_doctor?.full_name?.trim() ||
-                            (data.assigned_doctor?.id
-                              ? `Doctor account ${data.assigned_doctor.id}`
-                              : null) ||
-                            "Not assigned",
-                        ],
-                      ].map(([label, value]) => (
-                        <div key={label}>
-                          <dt className="text-slate-500">{label}</dt>
-                          <dd className="mt-1 break-words font-semibold">
-                            {value}
-                          </dd>
-                        </div>
-                      ))}
-                    </dl>
-                  </section>
+                          (data.assigned_doctor?.id
+                            ? `Doctor account ${data.assigned_doctor.id}`
+                            : null) ||
+                          "Not assigned",
+                      },
+                    ]}
+                  />
                 )}
                 {page === "patient_monitoring" && (
-                  <RecordedMonitoring
-                    patient={patient}
-                    onNavigate={navigate}
-                    allowPatientSelection={false}
-                  />
+                  <div className="space-y-5">
+                    <RecordedMonitoring
+                      patient={patient}
+                      onNavigate={navigate}
+                      allowPatientSelection={false}
+                    />
+                    <HealthReportsSection
+                      patientId={patient.id}
+                      isDoctor={false}
+                      onClinicalDataLogged={() => setRetry((v) => v + 1)}
+                    />
+                  </div>
                 )}
                 {page === "patient_lab_results" && <LabResultsView key={patient.id} patient={patient} />}
                 {page === "patient_reports" && (
@@ -377,6 +403,7 @@ export function PatientWorkspace({
               </>
             )
           )}
+          </ErrorBoundary>
         </main>
         {!isRightSidebarOpen ? (
           <div className="flex justify-end shrink-0 lg:sticky lg:top-5 lg:block">
@@ -393,10 +420,15 @@ export function PatientWorkspace({
           <PatientRightSidebar
             patient={patient}
             patientId={recordId || patient?.id}
-            recommendations={recommendations}
-            recommendationMode="personalized"
+            recommendations={approvedSidebarRecommendations}
+            recommendationMode="care_team"
             recommendationsUpdatedAt={recommendationsUpdatedAt}
-            canViewKnowledgeGraph
+            canViewKnowledgeGraph={false}
+            pendingReviewNotice={
+              recommendations.length > 0 && approvedSidebarRecommendations.length === 0
+                ? "New suggestions from your latest glucose data have been sent to your doctor for review and will appear here once approved."
+                : undefined
+            }
             onNavigate={navigate}
             isOpen={isRightSidebarOpen}
             onClose={() => setIsRightSidebarOpen(false)}

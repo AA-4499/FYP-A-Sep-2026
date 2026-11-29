@@ -11,11 +11,26 @@ import { SupabaseConfigModal } from "./components/SupabaseConfigModal";
 import { RiskSimulationView } from "./components/RiskSimulationView";
 import { PatientHomeView } from "./components/PatientHomeView";
 import { PatientRightSidebar } from "./components/PatientRightSidebar";
-import { createDemoRecommendations, type ClinicalRecommendation } from "./data/knowledgeGraphDemoData";
+import { ProfileSettingsView } from "./components/ProfileSettingsView";
+import { HealthReportsSection } from "./components/HealthReportsSection";
+import { DoctorRecommendationManager } from "./components/DoctorRecommendationManager";
+import { createDemoRecommendations } from "./data/knowledgeGraphDemoData";
 import { buildPatientRecommendations, type PatientKnowledgeGraph } from "./lib/patientRecommendations";
 import { loadPatientKnowledgeGraph } from "./lib/patientKnowledgeGraph";
 import { listPredictionResults } from "./lib/predictionResults";
 import type { GlucoseForecast } from "./lib/forecast";
+import {
+  formatWorkspaceTitle,
+  loadMyProfile,
+  type UserProfilePreference,
+} from "./lib/profilePreferences";
+import {
+  enqueueAutoRecommendations,
+  listPatientRecommendations,
+  listPendingRecommendationsForDoctor,
+  mapStoredToSidebarRecommendation,
+  type StoredRecommendation,
+} from "./lib/recommendationsApi";
 import {
   CohortOverview,
   PatientRegistry,
@@ -83,7 +98,25 @@ function Workspace({
   const [error, setError] = useState("");
   const [loadedAt, setLoadedAt] = useState("");
   const [connectionOpen, setConnectionOpen] = useState(false);
+  const [myProfile, setMyProfile] = useState<UserProfilePreference | null>(null);
+  const [pendingDoctorRecs, setPendingDoctorRecs] = useState<StoredRecommendation[]>([]);
+  const [storedPatientRecs, setStoredPatientRecs] = useState<StoredRecommendation[]>([]);
   const revision = useRef(0);
+
+  const refreshDoctorNotifications = useCallback(async () => {
+    if (isPreview || initialRole !== "doctor") return;
+    try {
+      setPendingDoctorRecs(await listPendingRecommendationsForDoctor());
+    } catch {
+      // Non-blocking notification fetch
+    }
+  }, [isPreview, initialRole]);
+
+  useEffect(() => {
+    if (isPreview) return;
+    loadMyProfile().then(setMyProfile).catch(() => {});
+    void refreshDoctorNotifications();
+  }, [isPreview, refreshDoctorNotifications]);
   const refresh = useCallback(async () => {
     const request = ++revision.current;
     setLoading(true);
@@ -184,6 +217,38 @@ function Workspace({
     setForecastSavedAt(updatedAt);
   }, []);
 
+  const refreshPatientRecommendations = useCallback(async () => {
+    if (isPreview || !patient?.id) {
+      setStoredPatientRecs([]);
+      return;
+    }
+    try {
+      const rows = await listPatientRecommendations(patient.id);
+      setStoredPatientRecs(rows);
+      await refreshDoctorNotifications();
+    } catch {
+      // Non-blocking
+    }
+  }, [isPreview, patient?.id, refreshDoctorNotifications]);
+
+  useEffect(() => {
+    void refreshPatientRecommendations();
+  }, [refreshPatientRecommendations]);
+
+  useEffect(() => {
+    if (isPreview || !patient?.id || !personalizedRecommendations.length) return;
+    enqueueAutoRecommendations(patient.id, personalizedRecommendations)
+      .then(() => refreshPatientRecommendations())
+      .catch(() => {});
+  }, [isPreview, patient?.id, personalizedRecommendations, refreshPatientRecommendations]);
+
+  const approvedSidebarRecommendations = useMemo(() => {
+    if (isPreview) return personalizedRecommendations;
+    return storedPatientRecs
+      .filter((r) => r.status === "approved")
+      .map(mapStoredToSidebarRecommendation);
+  }, [isPreview, personalizedRecommendations, storedPatientRecs]);
+
   const patientRecommendations = useMemo(() => {
     if (!patient?.id) return [];
     if (isPreview) {
@@ -193,8 +258,8 @@ function Workspace({
         publishedAt: new Date().toISOString(),
       }));
     }
-    return [];
-  }, [patient?.id, isPreview]);
+    return approvedSidebarRecommendations;
+  }, [patient?.id, isPreview, approvedSidebarRecommendations]);
 
   const openPatient = (id: string) => {
     setSelectedId(id);
@@ -236,8 +301,11 @@ function Workspace({
           mode={mode}
           activeModule={page}
           onSelectModule={navigate}
+          workspaceTitle={formatWorkspaceTitle(myProfile?.full_name, "doctor")}
           currentPatientName={patient?.name}
           onReturnToCareTeam={backToDoctor}
+          onSignOut={onExit}
+          signOutLabel={isPreview ? "Exit preview" : "Sign out"}
           canViewPredictions={canViewPredictions}
           canViewKnowledgeGraph={canViewKnowledgeGraph}
         />
@@ -258,6 +326,14 @@ function Workspace({
             onOpenAuth={onExit}
             isDemo={isPreview}
             onOpenSupabaseModal={() => setConnectionOpen(true)}
+            userDisplayName={myProfile?.full_name}
+            userAvatarColor={myProfile?.avatar_color}
+            onOpenProfile={() => navigate("doctor_profile")}
+            pendingRecommendations={pendingDoctorRecs}
+            onOpenPatientFromAlert={(pid) => {
+              openPatient(pid);
+              setPatientRightSidebarOpen(true);
+            }}
           />
           <ErrorBoundary key={page}>
           <div className="flex flex-wrap items-center justify-between gap-3 px-1 text-xs text-slate-500">
@@ -349,31 +425,36 @@ function Workspace({
               />
             </React.Suspense>
           )}
+          {page === "doctor_profile" && (
+            <ProfileSettingsView
+              profile={myProfile}
+              roleLabel="Doctor"
+              onProfileUpdated={setMyProfile}
+              extraMeta={[
+                { label: "Email", value: myProfile?.email || "Not provided" },
+                { label: "Role", value: "Doctor" },
+                { label: "Department", value: myProfile?.department || "General Care" },
+                { label: "Assigned patients", value: String(patients.length) },
+              ]}
+            />
+          )}
           {settings && <FontSizeSettings />}
           {settings && (
-            <section className="rounded-3xl border border-slate-200 bg-white p-6">
-              <h1 className="text-2xl font-bold">Workspace settings</h1>
-              <p className="mt-3 text-sm text-slate-500">
-                Clinical records are read from patient_summary and
-                patient_detail. Your database policies control access; this app
-                does not disable row-level security.
+            <section className="rounded-2xl border border-clinical-border bg-clinical-surface p-6 shadow-clinical-card">
+              <h1 className="text-xl font-bold text-clinical-ink">Workspace status</h1>
+              <p className="mt-2 text-xs text-clinical-muted">
+                Clinical records sync automatically with your authorized care-team account.
               </p>
-              <button
-                onClick={() => setConnectionOpen(true)}
-                className="mt-5 rounded-xl bg-teal-700 px-4 py-3 text-xs font-bold text-white"
-              >
-                Supabase Database Settings
-              </button>
-              <dl className="mt-6 grid gap-5 text-xs sm:grid-cols-2">
+              <dl className="mt-5 grid gap-5 text-xs sm:grid-cols-2">
                 <div>
-                  <dt className="text-slate-400">Last successful refresh</dt>
-                  <dd className="mt-2 font-semibold">
+                  <dt className="text-clinical-muted">Last successful refresh</dt>
+                  <dd className="mt-1.5 font-semibold text-clinical-ink">
                     {loadedAt || "Not connected"}
                   </dd>
                 </div>
                 <div>
-                  <dt className="text-slate-400">Data provenance</dt>
-                  <dd className="mt-2 font-semibold">
+                  <dt className="text-clinical-muted">Data provenance</dt>
+                  <dd className="mt-1.5 font-semibold text-clinical-ink">
                     Measured, calculated, predicted, simulated
                   </dd>
                 </div>
@@ -410,11 +491,20 @@ function Workspace({
                 "patient_monitoring",
                 "monitoring",
               ].includes(page) && (
-                <RecordedMonitoring
-                  key={patient.id}
-                  patient={patient}
-                  onNavigate={navigate}
-                />
+                <div className="space-y-5">
+                  <RecordedMonitoring
+                    key={patient.id}
+                    patient={patient}
+                    onNavigate={navigate}
+                  />
+                  {!isPreview && (
+                    <HealthReportsSection
+                      patientId={patient.id}
+                      isDoctor={initialRole === "doctor"}
+                      onClinicalDataLogged={refresh}
+                    />
+                  )}
+                </div>
               )}
               {["patient_digital_twin", "digital_twin"].includes(page) && (
                 <RiskSimulationView
@@ -450,13 +540,22 @@ function Workspace({
             <PatientRightSidebar
               patient={patient || null}
               patientId={patient?.id}
-              recommendations={personalizedRecommendations}
-              recommendationMode="personalized"
+              recommendations={approvedSidebarRecommendations}
+              recommendationMode="care_team"
               recommendationsUpdatedAt={recommendationsUpdatedAt}
               canViewKnowledgeGraph={canViewKnowledgeGraph}
               onNavigate={navigate}
               isOpen={patientRightSidebarOpen}
               onClose={() => setPatientRightSidebarOpen(false)}
+              doctorControlsSlot={
+                !isPreview && initialRole === "doctor" && patient?.id ? (
+                  <DoctorRecommendationManager
+                    patientId={patient.id}
+                    items={storedPatientRecs}
+                    onRefresh={refreshPatientRecommendations}
+                  />
+                ) : undefined
+              }
             />
           )
         )}

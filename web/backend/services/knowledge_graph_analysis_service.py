@@ -1,24 +1,22 @@
-"""Graph-grounded interpretation of the selected patient's condition graph."""
+"""Graph-grounded interpretation of the selected patient's condition and glycemic signal graph."""
 from __future__ import annotations
 
 import json
+import math
 import os
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Mapping
+from typing import Any, Dict, Iterable, List, Mapping, Optional
 
 import requests
 
 from services.clinical_knowledge_graph_service import get_clinical_knowledge_graph
+from services.kg_concept_normalization import concept_lookup_key
 
 _OPENAI_URL = "https://api.openai.com/v1/responses"
 
 
 class KnowledgeGraphAnalysisUnavailableError(RuntimeError):
     """The requested Knowledge Graph analysis provider is unavailable."""
-
-
-def _normalise(value: Any) -> str:
-    return " ".join(str(value or "").casefold().replace("_", " ").split())
 
 
 def _string_list(value: Any, limit: int = 8) -> List[str]:
@@ -31,10 +29,245 @@ def _string_list(value: Any, limit: int = 8) -> List[str]:
     ][:limit]
 
 
-def _graph_context(patient_graph: Mapping[str, Any], clinical_graph: Mapping[str, Any]) -> Dict[str, Any]:
+def _finite_float(mapping: Mapping[str, Any], keys: Iterable[str]) -> Optional[float]:
+    for key in keys:
+        value = mapping.get(key)
+        if value is None or isinstance(value, bool):
+            continue
+        if isinstance(value, str) and not value.strip():
+            continue
+        try:
+            parsed = float(value)
+        except (TypeError, ValueError):
+            continue
+        if math.isfinite(parsed):
+            return parsed
+    return None
+
+
+def _bool_flag(mapping: Mapping[str, Any], keys: Iterable[str]) -> bool:
+    for key in keys:
+        value = mapping.get(key)
+        if isinstance(value, bool):
+            if value:
+                return True
+        elif isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value):
+            if value != 0:
+                return True
+        elif isinstance(value, str) and value.strip().casefold() in {"yes", "y", "true", "1", "present"}:
+            return True
+    return False
+
+
+def extract_glycemic_signals(raw_signals: Optional[Mapping[str, Any]]) -> List[Dict[str, Any]]:
+    """Derive categorical glycemic and metabolic risk signals mapped to clinical ontology concepts."""
+    if not isinstance(raw_signals, Mapping) or not raw_signals:
+        return []
+
+    signals: List[Dict[str, Any]] = []
+
+    tbr = _finite_float(raw_signals, ("time_below_range_pct", "timeBelowRangePct", "tbr"))
+    has_hypo = _bool_flag(raw_signals, ("hypoglycemia", "hasHypoglycemia", "hypoglycemia_status"))
+    if has_hypo or (tbr is not None and 0.0 < tbr <= 100.0):
+        signals.append({
+            "code": "hypoglycemia_signal",
+            "label": "Hypoglycemia / Time Below Range (<70 mg/dL) signal",
+            "concepts": ["Hypoglycemia", "Time Below Range", "CGM"],
+            "weight": 4,
+        })
+
+    hba1c = _finite_float(raw_signals, ("hba1c", "hba1c_pct", "hba1c_value"))
+    if hba1c is not None and 3.0 <= hba1c <= 25.0:
+        if hba1c >= 7.0:
+            signals.append({
+                "code": "elevated_hba1c",
+                "label": "Elevated HbA1c (>=7.0%)",
+                "concepts": ["HbA1c", "Glycaemic Control"],
+                "weight": 3,
+            })
+        else:
+            signals.append({
+                "code": "recorded_hba1c",
+                "label": "Recorded HbA1c (<7.0%)",
+                "concepts": ["HbA1c"],
+                "weight": 1,
+            })
+
+    tir = _finite_float(raw_signals, ("time_in_range_pct", "timeInRangePct", "tir"))
+    if tir is not None and 0.0 <= tir <= 100.0:
+        if tir < 70.0:
+            signals.append({
+                "code": "suboptimal_tir",
+                "label": "Reduced CGM Time in Range (<70%)",
+                "concepts": ["Time in Range", "CGM", "Glycaemic Control"],
+                "weight": 3,
+            })
+        else:
+            signals.append({
+                "code": "target_tir",
+                "label": "CGM Time in Range (>=70%)",
+                "concepts": ["Time in Range", "CGM"],
+                "weight": 1,
+            })
+
+    tar = _finite_float(raw_signals, ("time_above_range_pct", "timeAboveRangePct", "tar"))
+    mean_glucose = _finite_float(raw_signals, ("mean_glucose", "meanGlucose"))
+    has_hyper = _bool_flag(raw_signals, ("hyperglycemia", "hasHyperglycemia"))
+    if has_hyper or (tar is not None and 25.0 <= tar <= 100.0) or (mean_glucose is not None and 180.0 < mean_glucose <= 600.0):
+        signals.append({
+            "code": "hyperglycemia_signal",
+            "label": "Hyperglycemia / Time Above Range (>180 mg/dL) signal",
+            "concepts": ["Hyperglycemia", "Time Above Range", "Postprandial Glucose"],
+            "weight": 3,
+        })
+
+    cv = _finite_float(raw_signals, ("cv_pct", "cvPct"))
+    if cv is not None and 36.0 <= cv <= 200.0:
+        signals.append({
+            "code": "glycemic_variability",
+            "label": "Elevated CGM glycemic variability (CV >=36%)",
+            "concepts": ["Glycaemic Variability", "CGM"],
+            "weight": 2,
+        })
+
+    fpg = _finite_float(raw_signals, ("fasting_glucose", "fastingGlucose", "fpg"))
+    if fpg is not None and 7.0 < fpg <= 40.0:
+        signals.append({
+            "code": "elevated_fasting_glucose",
+            "label": "Elevated fasting glucose (>7.0 mmol/L)",
+            "concepts": ["Fasting Plasma Glucose", "Blood Glucose"],
+            "weight": 2,
+        })
+
+    bmi = _finite_float(raw_signals, ("bmi", "bmi_value"))
+    if bmi is not None and 25.0 <= bmi <= 80.0:
+        if bmi >= 28.0:
+            signals.append({
+                "code": "obesity_range_bmi",
+                "label": "Elevated BMI (>=28 kg/m^2)",
+                "concepts": ["BMI", "Obesity", "Dietary Intake", "Physical Activity"],
+                "weight": 2,
+            })
+        else:
+            signals.append({
+                "code": "overweight_bmi",
+                "label": "Elevated BMI (>=25 kg/m^2)",
+                "concepts": ["BMI"],
+                "weight": 1,
+            })
+
+    egfr = _finite_float(raw_signals, ("egfr",))
+    if egfr is not None and 0.0 < egfr < 60.0:
+        signals.append({
+            "code": "reduced_egfr",
+            "label": "Reduced eGFR (<60 mL/min/1.73m^2)",
+            "concepts": ["eGFR", "Chronic Kidney Disease"],
+            "weight": 3,
+        })
+
+    risk_cat = str(raw_signals.get("risk_category") or raw_signals.get("riskCategory") or "").strip().casefold()
+    if risk_cat == "high":
+        signals.append({
+            "code": "high_risk_profile",
+            "label": "High clinical attention flag",
+            "concepts": ["Glycaemic Control", "Microvascular Complication", "Macrovascular Complication"],
+            "weight": 2,
+        })
+
+    return signals
+
+
+def _merge_signals(
+    graph_signals: Optional[Mapping[str, Any]],
+    request_signals: Optional[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    merged: Dict[str, Any] = {}
+    if isinstance(request_signals, Mapping):
+        merged.update(request_signals)
+    # Authoritative server-side patient_summary fields take precedence when present.
+    if isinstance(graph_signals, Mapping):
+        for key, value in graph_signals.items():
+            if value is not None:
+                merged[key] = value
+    return merged
+
+
+def _build_recommendation_draft(
+    conditions: List[str],
+    active_signals: List[Dict[str, Any]],
+    ranked_concepts: List[Dict[str, Any]],
+    reviewed_relationships: List[Dict[str, Any]],
+    cited_refs: List[str],
+) -> Dict[str, Any]:
+    signal_codes = {str(sig.get("code")) for sig in active_signals}
+    signal_labels = [str(sig.get("label")) for sig in active_signals if sig.get("label")]
+    concept_names = [str(c.get("name")) for c in ranked_concepts[:4] if c.get("name")]
+
+    if "hypoglycemia_signal" in signal_codes:
+        title = "Review low-glucose episodes and monitoring plan"
+        category = "Monitoring"
+        priority = "Urgent"
+        message = (
+            "Your care team reviewed your glucose pattern and noted low-glucose signals. "
+            "Please confirm recent sensor readings with your approved monitor and review meal and activity timing with your clinician before making routine changes."
+        )
+    elif "suboptimal_tir" in signal_codes or "hyperglycemia_signal" in signal_codes:
+        title = "Review post-meal glucose pattern and Time in Range"
+        category = "Monitoring"
+        priority = "For review"
+        message = (
+            "Your recent glucose profile shows time spent above target range. "
+            "Track meal timing and gentle post-meal movement where safe for you, and discuss recurring glucose peaks at your next care-team review."
+        )
+    elif "elevated_hba1c" in signal_codes or "elevated_fasting_glucose" in signal_codes:
+        title = "Structured glycemic monitoring and lifestyle check-in"
+        category = "Lifestyle"
+        priority = "For review"
+        message = (
+            "Your latest laboratory glycemic markers suggest reviewing daily meal balance, physical activity routine, and glucose monitoring targets together with your clinician."
+        )
+    else:
+        title = "Continue routine Type 2 Diabetes monitoring"
+        category = "Monitoring"
+        priority = "Routine"
+        message = (
+            "Continue your agreed glucose monitoring, balanced meal planning, and regular care-team follow-up."
+        )
+
+    rationale_parts: List[str] = []
+    if conditions:
+        rationale_parts.append("Conditions: " + ", ".join(conditions[:4]))
+    if signal_labels:
+        rationale_parts.append("Signals: " + "; ".join(signal_labels[:3]))
+    if concept_names:
+        rationale_parts.append("Matched KG concepts: " + ", ".join(concept_names))
+    if reviewed_relationships:
+        top_edges = [
+            f"{edge.get('source')} {edge.get('predicate')} {edge.get('target')}"
+            for edge in reviewed_relationships[:2]
+        ]
+        rationale_parts.append("Reviewed links: " + "; ".join(top_edges))
+    if cited_refs:
+        rationale_parts.append("Literature sources: " + ", ".join(cited_refs[:6]))
+
+    return {
+        "title": title,
+        "patientMessage": message,
+        "rationale": " · ".join(rationale_parts) if rationale_parts else "Grounded in reviewed clinical knowledge graph context.",
+        "category": category,
+        "priority": priority,
+        "sourceRefs": cited_refs[:8],
+    }
+
+
+def _graph_context(
+    patient_graph: Mapping[str, Any],
+    clinical_graph: Mapping[str, Any],
+    patient_signals: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
     elements = patient_graph.get("elements") or {}
     nodes = elements.get("nodes") or []
-    conditions = []
+    conditions: List[str] = []
     for element in nodes:
         data = element.get("data") if isinstance(element, dict) else None
         if not isinstance(data, dict) or str(data.get("kind") or "").casefold() != "condition":
@@ -43,57 +276,144 @@ def _graph_context(patient_graph: Mapping[str, Any], clinical_graph: Mapping[str
         if name and name not in conditions:
             conditions.append(name)
 
+    merged_signals = _merge_signals(
+        patient_graph.get("signals") if isinstance(patient_graph, Mapping) else None,
+        patient_signals,
+    )
+    active_signals = extract_glycemic_signals(merged_signals)
+
     concepts = clinical_graph.get("nodes") or []
-    aliases = {
-        "t2dm": "type 2 diabetes",
-        "type 2 diabetes mellitus": "type 2 diabetes",
-        "t1dm": "type 1 diabetes",
-        "type 1 diabetes mellitus": "type 1 diabetes",
-    }
-    by_name = {}
+    by_key: Dict[str, Mapping[str, Any]] = {}
     for concept in concepts:
+        if not isinstance(concept, Mapping):
+            continue
         name = str(concept.get("name") or "").strip()
-        if name:
-            by_name[aliases.get(_normalise(name), _normalise(name))] = concept
+        key = concept_lookup_key(name)
+        if key:
+            by_key[key] = concept
 
-    matched = []
-    matched_ids = set()
-    for name in conditions:
-        key = aliases.get(_normalise(name), _normalise(name))
-        concept = by_name.get(key)
-        if concept:
-            matched.append({
-                "name": concept.get("name"),
-                "category": concept.get("category"),
-                "description": concept.get("description"),
-                "sourceRefs": concept.get("sourceRefs") or [],
-            })
-            matched_ids.add(str(concept.get("id") or ""))
+    concept_scores: Dict[str, int] = {}
+    concept_reasons: Dict[str, List[str]] = {}
+    matched_by_id: Dict[str, Mapping[str, Any]] = {}
 
+    for cond in conditions:
+        concept = by_key.get(concept_lookup_key(cond))
+        if not concept:
+            continue
+        cid = str(concept.get("id") or concept.get("name") or "")
+        if not cid:
+            continue
+        matched_by_id[cid] = concept
+        concept_scores[cid] = concept_scores.get(cid, 0) + 3
+        concept_reasons.setdefault(cid, []).append(f"condition:{cond}")
+
+    for sig in active_signals:
+        weight = int(sig.get("weight") or 1)
+        sig_code = str(sig.get("code") or "signal")
+        for target_concept_name in sig.get("concepts") or []:
+            concept = by_key.get(concept_lookup_key(target_concept_name))
+            if not concept:
+                continue
+            cid = str(concept.get("id") or concept.get("name") or "")
+            if not cid:
+                continue
+            matched_by_id[cid] = concept
+            concept_scores[cid] = concept_scores.get(cid, 0) + weight
+            reason_tag = f"signal:{sig_code}"
+            if reason_tag not in concept_reasons.setdefault(cid, []):
+                concept_reasons[cid].append(reason_tag)
+
+    matched_ids = set(matched_by_id.keys())
     relationship_records = clinical_graph.get("edges") or []
-    reviewed = [
+    reviewed_raw = [
         edge for edge in relationship_records
-        if str(edge.get("evidenceStatus") or "").casefold() == "reviewed"
+        if isinstance(edge, Mapping)
+        and str(edge.get("evidenceStatus") or "").casefold() == "reviewed"
         and (str(edge.get("source") or "") in matched_ids or str(edge.get("target") or "") in matched_ids)
     ]
+    for edge in reviewed_raw:
+        for endpoint in (str(edge.get("source") or ""), str(edge.get("target") or "")):
+            if endpoint in concept_scores:
+                concept_scores[endpoint] += 1
+
     candidate_count = sum(
         1 for edge in relationship_records
-        if str(edge.get("evidenceStatus") or "").casefold() == "candidate_for_review"
+        if isinstance(edge, Mapping) and str(edge.get("evidenceStatus") or "").casefold() == "candidate_for_review"
     )
-    reviewed_context = [{
-        "source": edge.get("sourceName"),
-        "predicate": edge.get("predicate"),
-        "target": edge.get("targetName"),
-        "sourceRefs": edge.get("sourceRefs") or [],
-        "evidenceNote": edge.get("evidenceNote") or "",
-    } for edge in reviewed]
+
+    sorted_cids = sorted(
+        matched_by_id.keys(),
+        key=lambda cid: (-concept_scores.get(cid, 0), str(matched_by_id[cid].get("name") or "")),
+    )
+
+    matched = [
+        {
+            "name": matched_by_id[cid].get("name"),
+            "category": matched_by_id[cid].get("category"),
+            "description": matched_by_id[cid].get("description"),
+            "sourceRefs": list(matched_by_id[cid].get("sourceRefs") or []),
+            "relevanceScore": concept_scores.get(cid, 0),
+            "matchedBy": concept_reasons.get(cid, []),
+        }
+        for cid in sorted_cids
+    ]
+
+    def _edge_score(edge: Mapping[str, Any]) -> tuple[int, str]:
+        s_id = str(edge.get("source") or "")
+        t_id = str(edge.get("target") or "")
+        score = concept_scores.get(s_id, 0) + concept_scores.get(t_id, 0)
+        return (-score, f"{edge.get('sourceName') or ''}|{edge.get('predicate') or ''}|{edge.get('targetName') or ''}")
+
+    reviewed_sorted = sorted(reviewed_raw, key=_edge_score)
+    reviewed_context = [
+        {
+            "source": edge.get("sourceName"),
+            "predicate": edge.get("predicate"),
+            "target": edge.get("targetName"),
+            "sourceRefs": list(edge.get("sourceRefs") or []),
+            "evidenceNote": edge.get("evidenceNote") or "",
+        }
+        for edge in reviewed_sorted
+    ]
+
+    ref_weights: Dict[str, int] = {}
+    for edge in reviewed_sorted:
+        edge_weight = 3 + concept_scores.get(str(edge.get("source") or ""), 0) + concept_scores.get(str(edge.get("target") or ""), 0)
+        for ref in edge.get("sourceRefs") or []:
+            ref_str = str(ref).strip()
+            if ref_str:
+                ref_weights[ref_str] = ref_weights.get(ref_str, 0) + edge_weight
+    for item in matched:
+        c_weight = max(1, int(item.get("relevanceScore") or 1))
+        for ref in item.get("sourceRefs") or []:
+            ref_str = str(ref).strip()
+            if ref_str:
+                ref_weights[ref_str] = ref_weights.get(ref_str, 0) + c_weight
+
+    cited_source_refs = sorted(ref_weights.keys(), key=lambda r: (-ref_weights[r], r))
+
+    active_signal_summaries = [
+        {
+            "code": sig["code"],
+            "label": sig["label"],
+            "matchedConcepts": [
+                str(by_key[concept_lookup_key(c)].get("name"))
+                for c in sig.get("concepts") or []
+                if concept_lookup_key(c) in by_key
+            ],
+        }
+        for sig in active_signals
+    ]
 
     return {
         "recordedConditions": conditions,
+        "activeSignals": active_signal_summaries,
         "matchedClinicalConcepts": matched,
         "reviewedRelationships": reviewed_context,
+        "citedSourceRefs": cited_source_refs,
         "unreviewedCandidateRelationshipCount": candidate_count,
         "conditionNodeCount": len(conditions),
+        "activeSignalCount": len(active_signal_summaries),
         "matchedConceptCount": len(matched),
         "reviewedRelationshipCount": len(reviewed_context),
         "sharedConceptCount": len(concepts),
@@ -102,49 +422,65 @@ def _graph_context(patient_graph: Mapping[str, Any], clinical_graph: Mapping[str
 
 def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
     conditions = list(context.get("recordedConditions") or [])
-    matched = [str(item.get("name")) for item in context.get("matchedClinicalConcepts") or []]
+    active_signals = list(context.get("activeSignals") or [])
+    signal_labels = [str(sig.get("label")) for sig in active_signals if sig.get("label")]
+    matched_items = list(context.get("matchedClinicalConcepts") or [])
+    matched = [str(item.get("name")) for item in matched_items if item.get("name")]
     relationships = list(context.get("reviewedRelationships") or [])
+    cited_refs = list(context.get("citedSourceRefs") or [])
     shared_count = int(context.get("sharedConceptCount") or 0)
 
     if not shared_count:
         summary = "The shared clinical concept graph is empty. Seed the curated concept graph before using relationship-based interpretation."
-    elif not conditions:
-        summary = "No condition nodes are recorded in the selected patient's graph. No condition-specific interpretation was produced."
+    elif not conditions and not signal_labels:
+        summary = "No condition nodes or glycemic signals are recorded in the selected patient's graph. No condition-specific interpretation was produced."
     elif matched and relationships:
+        basis = []
+        if conditions:
+            basis.append("conditions (" + ", ".join(conditions) + ")")
+        if signal_labels:
+            basis.append("glycemic signals (" + "; ".join(signal_labels[:3]) + ")")
+        cite_note = f" Cited literature: {', '.join(cited_refs[:5])}." if cited_refs else ""
         summary = (
-            "The patient graph records " + ", ".join(conditions) +
-            ". The shared graph has reviewed relationships connected to " +
-            ", ".join(matched) + ". This is a source-grounded summary for clinician review, not a diagnosis."
+            "The patient profile records " + " and ".join(basis) +
+            ". Ranked clinical concepts (" + ", ".join(matched[:5]) +
+            ") connect to reviewed relationships in the shared ontology." +
+            cite_note +
+            " This is a source-grounded summary for clinician review, not a diagnosis."
         )
     elif matched:
+        basis_text = ", ".join(conditions + signal_labels[:2])
         summary = (
-            "The patient graph records " + ", ".join(conditions) +
-            " and matches " + ", ".join(matched) +
+            "The patient profile records " + basis_text +
+            " and matches " + ", ".join(matched[:5]) +
             " to the shared concept graph. No reviewed relationship is linked to these matched concepts, so no relationship-based inference was made."
         )
     else:
+        basis_text = ", ".join(conditions + signal_labels[:2])
         summary = (
-            "The patient graph records " + ", ".join(conditions) +
-            ", but no recorded condition matched a named concept in the shared clinical graph."
+            "The patient profile records " + basis_text +
+            ", but no recorded condition or glycemic signal matched a named concept in the shared clinical graph."
         )
 
-    observations = []
+    observations: List[str] = []
     if conditions:
         observations.append("Recorded condition labels: " + ", ".join(conditions) + ".")
     else:
         observations.append("No condition labels are recorded in this patient graph.")
+    if signal_labels:
+        observations.append("Active glycemic/metabolic signals: " + "; ".join(signal_labels) + ".")
     if matched:
-        observations.append("Matched shared concepts: " + ", ".join(matched) + ".")
+        observations.append("Prioritized clinical concepts: " + ", ".join(matched[:6]) + ".")
     else:
-        observations.append("No exact condition-to-concept match was found.")
+        observations.append("No condition-to-concept or signal-to-concept match was found.")
     if relationships:
         observations.extend(
             str(edge.get("source")) + " —" + str(edge.get("predicate")) + "→ " + str(edge.get("target")) +
             " (sources: " + (", ".join(edge.get("sourceRefs") or []) or "not recorded") + ")."
-            for edge in relationships[:6]
+            for edge in relationships[:5]
         )
     else:
-        observations.append("No reviewed relationship connects a matched patient condition to the shared clinical graph.")
+        observations.append("No reviewed relationship connects a matched patient concept to the shared clinical graph.")
     if context.get("unreviewedCandidateRelationshipCount"):
         observations.append(
             str(context["unreviewedCandidateRelationshipCount"]) +
@@ -159,14 +495,16 @@ def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "summary": summary,
         "observations": observations[:8],
         "followUpQuestions": [
-            "Do the recorded condition labels match the patient's current clinical record?",
-            "Are relevant clinical concepts or relationships missing from the reviewed knowledge graph?",
-            "Have the cited sources and relationship evidence been checked before using this graph in clinical decisions?",
+            "Do the recorded condition labels and glycemic signals match the patient's current clinical record?",
+            "Should any prioritized monitoring or lifestyle guidance be drafted into a reviewed patient recommendation?",
+            "Have the cited literature sources and relationship evidence been checked before clinical decision-making?",
         ],
         "contextStats": {
             "recordedConditions": len(conditions),
+            "activeSignals": len(active_signals),
             "matchedConcepts": len(matched),
             "reviewedRelationships": len(relationships),
+            "citedSources": len(cited_refs),
             "candidateRelationshipsExcluded": int(context.get("unreviewedCandidateRelationshipCount") or 0),
             "sharedConceptsAvailable": shared_count,
         },
@@ -192,7 +530,7 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "observations (array of short strings), and followUpQuestions (array of short strings). "
         "Use cautious language and make no claim beyond the supplied graph."
     )
-    # This payload deliberately excludes patient ID, demographics, raw measurements and unreviewed edges.
+    # This payload deliberately excludes patient ID, demographics, raw measurement series and unreviewed edges.
     user_prompt = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
     try:
         response = requests.post(
@@ -237,8 +575,10 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "followUpQuestions": _string_list(parsed.get("followUpQuestions")),
         "contextStats": {
             "recordedConditions": int(context.get("conditionNodeCount") or 0),
+            "activeSignals": int(context.get("activeSignalCount") or 0),
             "matchedConcepts": int(context.get("matchedConceptCount") or 0),
             "reviewedRelationships": int(context.get("reviewedRelationshipCount") or 0),
+            "citedSources": len(context.get("citedSourceRefs") or []),
             "candidateRelationshipsExcluded": int(context.get("unreviewedCandidateRelationshipCount") or 0),
             "sharedConceptsAvailable": int(context.get("sharedConceptCount") or 0),
         },
@@ -246,20 +586,33 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
-def analyze_patient_knowledge_graph(patient_graph: Mapping[str, Any]) -> Dict[str, Any]:
-    """Read the clinical graph and analyse only reviewed relationship evidence."""
+def analyze_patient_knowledge_graph(
+    patient_graph: Mapping[str, Any],
+    patient_signals: Optional[Mapping[str, Any]] = None,
+) -> Dict[str, Any]:
+    """Read the clinical graph and analyse reviewed relationship evidence alongside patient glycemic signals."""
     try:
         clinical_graph = get_clinical_knowledge_graph()
     except Exception:
         raise KnowledgeGraphAnalysisUnavailableError(
             "The shared clinical concept graph could not be read. Check the Aura connection and seed data."
         ) from None
-    context = _graph_context(patient_graph, clinical_graph)
+    context = _graph_context(patient_graph, clinical_graph, patient_signals=patient_signals)
     provider = os.getenv("KG_AI_PROVIDER", "rules").strip().casefold()
     if provider == "openai":
         result = _openai_analysis(context)
     else:
         result = _local_analysis(context)
+    result["activeSignals"] = list(context.get("activeSignals") or [])
+    result["rankedConcepts"] = list(context.get("matchedClinicalConcepts") or [])
+    result["citedSourceRefs"] = list(context.get("citedSourceRefs") or [])
+    result["recommendationDraft"] = _build_recommendation_draft(
+        list(context.get("recordedConditions") or []),
+        list(context.get("activeSignals") or []),
+        list(context.get("matchedClinicalConcepts") or []),
+        list(context.get("reviewedRelationships") or []),
+        list(context.get("citedSourceRefs") or []),
+    )
     result["source"] = "neo4j-aura"
     result["createdAt"] = datetime.now(timezone.utc).isoformat()
     return result

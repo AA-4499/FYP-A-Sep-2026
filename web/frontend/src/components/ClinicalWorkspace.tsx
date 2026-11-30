@@ -89,11 +89,13 @@ export function PatientRegistry({
   onSelectPatient,
   currentPatient,
   onOpenRecord,
+  onOpenEvidence,
 }: {
   patients: Patient[];
   currentPatient: Patient;
   onSelectPatient: (id: string) => void;
   onOpenRecord: (id: string) => void;
+  onOpenEvidence?: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -187,12 +189,24 @@ export function PatientRegistry({
                   </td>
                   <td className="px-3">{p.cgmReadings?.length ?? 0}</td>
                   <td className="px-3">
-                    <button
-                      className="whitespace-nowrap font-semibold text-teal-700"
-                      onClick={() => onOpenRecord(p.id)}
-                    >
-                      Open record <ArrowRight size={12} className="inline" />
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        className="whitespace-nowrap font-semibold text-teal-700"
+                        onClick={() => onOpenRecord(p.id)}
+                      >
+                        Open record <ArrowRight size={12} className="inline" />
+                      </button>
+                      {onOpenEvidence && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-800 hover:bg-purple-100 transition"
+                          onClick={() => onOpenEvidence(p.id)}
+                        >
+                          <Network size={12} />
+                          Evidence &amp; KG
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}

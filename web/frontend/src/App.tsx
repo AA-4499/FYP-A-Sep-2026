@@ -10,7 +10,8 @@ import { AuthGateway } from "./components/AuthGateway";
 import { SupabaseConfigModal } from "./components/SupabaseConfigModal";
 import { RiskSimulationView } from "./components/RiskSimulationView";
 import { PatientHomeView } from "./components/PatientHomeView";
-import { PatientRightSidebar } from "./components/PatientRightSidebar";
+import { PatientRightSidebar, type SidebarTab } from "./components/PatientRightSidebar";
+import type { RecommendationDraftFromEvidence } from "./components/PatientKnowledgeGraphPanel";
 import { ProfileSettingsView } from "./components/ProfileSettingsView";
 import { HealthReportsSection } from "./components/HealthReportsSection";
 import { DoctorRecommendationManager } from "./components/DoctorRecommendationManager";
@@ -42,8 +43,8 @@ import { fetchDoctorAssignedPatientIds } from './lib/doctorAssignments';
 import { DEMO_PATIENTS } from "./data/patientsData";
 import type { NavigationModule, Patient, UserRole } from "./types";
 
-const KnowledgeGraphView = React.lazy(async () => ({
-  default: (await import("./components/KnowledgeGraphView")).KnowledgeGraphView,
+const ClinicalOntologyView = React.lazy(async () => ({
+  default: (await import("./components/ClinicalOntologyView")).ClinicalOntologyView,
 }));
 
 export const App: React.FC = () => (
@@ -79,14 +80,26 @@ function Workspace({
       typeof window !== "undefined"
         ? localStorage.getItem("dt_doctor_active_page")
         : null;
-    return (saved as NavigationModule) || "doctor_overview";
+    const allowedDoctorPages = new Set<string>([
+      "doctor_overview",
+      "doctor_patients",
+      "doctor_profile",
+      "doctor_reports",
+      "doctor_settings",
+      ...(canViewKnowledgeGraph ? ["doctor_knowledge_graph"] : []),
+    ]);
+    return saved && allowedDoctorPages.has(saved)
+      ? (saved as NavigationModule)
+      : "doctor_overview";
   });
   const [patientPage, setPatientPage] = useState<NavigationModule>(() => {
     const saved =
       typeof window !== "undefined"
         ? localStorage.getItem("dt_patient_active_page")
         : null;
-    return saved === "patient_recommendations" ? "patient_home" : (saved as NavigationModule) || "patient_home";
+    return saved === "patient_recommendations" || saved === "patient_knowledge_graph"
+      ? "patient_home"
+      : (saved as NavigationModule) || "patient_home";
   });
   const [patients, setPatients] = useState<Patient[]>([]);
   const [selectedId, setSelectedId] = useState<string>(() => {
@@ -178,7 +191,13 @@ function Workspace({
   }, [refresh]);
   const patient = patients.find((p) => p.id === selectedId);
   const [patientRightSidebarOpen, setPatientRightSidebarOpen] = useState(true);
+  const [sidebarTabRequest, setSidebarTabRequest] = useState<{ tab: SidebarTab; nonce: number } | null>(null);
+  const [recommendationDraft, setRecommendationDraft] = useState<RecommendationDraftFromEvidence | null>(null);
   const [digitalTwinInitialTab, setDigitalTwinInitialTab] = useState<"forecast" | "events">("forecast");
+
+  useEffect(() => {
+    setRecommendationDraft(null);
+  }, [selectedId]);
   const [latestForecast, setLatestForecast] = useState<GlucoseForecast | null>(null);
   const [forecastSavedAt, setForecastSavedAt] = useState<string | null>(null);
   const [patientKnowledgeGraph, setPatientKnowledgeGraph] = useState<PatientKnowledgeGraph | null>(null);
@@ -269,10 +288,14 @@ function Workspace({
     setMode("patient");
     setPatientPage("patient_home");
   };
+  const openPatientEvidence = (id: string) => {
+    openPatient(id);
+    setPatientRightSidebarOpen(true);
+    setSidebarTabRequest({ tab: "knowledge_graph", nonce: Date.now() });
+  };
   const navigate = (page: NavigationModule) => {
     if (page === "doctor_monitoring") return;
     if (page === "doctor_knowledge_graph" && !canViewKnowledgeGraph) return;
-    if (page === "patient_knowledge_graph" && !canViewKnowledgeGraph) return;
     if (page.startsWith("doctor_")) {
       setMode("doctor");
       setDoctorPage(page);
@@ -385,7 +408,7 @@ function Workspace({
               {error}
             </div>
           )}
-          {!patient && !overview && !settings && page !== "doctor_knowledge_graph" && page !== "patient_knowledge_graph" && (
+          {!patient && !overview && !settings && page !== "doctor_knowledge_graph" && (
             <section
               role="status"
               className="rounded-2xl border border-slate-200 bg-white p-8"
@@ -414,16 +437,11 @@ function Workspace({
             <React.Suspense
               fallback={
                 <section role="status" className="rounded-2xl bg-white p-6 text-sm text-slate-500">
-                  Loading Knowledge Graph…
+                  Loading Clinical Ontology…
                 </section>
               }
             >
-              <KnowledgeGraphView
-                patients={patients}
-                patientId={selectedId}
-                onSelectPatient={setSelectedId}
-                onPreviewPatientView={openPatient}
-              />
+              <ClinicalOntologyView />
             </React.Suspense>
           )}
           {page === "doctor_profile" && (
@@ -462,11 +480,6 @@ function Workspace({
               </dl>
             </section>
           )}
-          {page === "patient_knowledge_graph" && canViewKnowledgeGraph && (
-            <React.Suspense fallback={<section role="status" className="rounded-2xl bg-white p-6 text-sm text-slate-500">Loading Knowledge Graph…</section>}>
-              <KnowledgeGraphView patients={patients} patientId={selectedId} onSelectPatient={setSelectedId} onPreviewPatientView={() => openPatient(selectedId)} />
-            </React.Suspense>
-          )}
           {patient && (
             <>
               {page === "doctor_patients" && (
@@ -475,6 +488,7 @@ function Workspace({
                   currentPatient={patient}
                   onSelectPatient={setSelectedId}
                   onOpenRecord={openPatient}
+                  onOpenEvidence={canViewKnowledgeGraph ? openPatientEvidence : undefined}
                 />
               )}
               {["patient_dashboard", "patient_home"].includes(page) && (
@@ -548,12 +562,19 @@ function Workspace({
               onNavigate={navigate}
               isOpen={patientRightSidebarOpen}
               onClose={() => setPatientRightSidebarOpen(false)}
+              requestedTab={sidebarTabRequest}
+              onDraftRecommendation={(draft) => {
+                setPatientRightSidebarOpen(true);
+                setRecommendationDraft(draft);
+              }}
               doctorControlsSlot={
                 !isPreview && initialRole === "doctor" && patient?.id ? (
                   <DoctorRecommendationManager
                     patientId={patient.id}
                     items={storedPatientRecs}
                     onRefresh={refreshPatientRecommendations}
+                    draftSeed={recommendationDraft}
+                    onDraftConsumed={() => setRecommendationDraft(null)}
                   />
                 ) : undefined
               }

@@ -1,16 +1,19 @@
-import React, { useState } from "react";
-import { Check, Pencil, Plus, Trash2, X } from "lucide-react";
+import React, { useEffect, useRef, useState } from "react";
+import { BookOpen, Check, Pencil, Plus, Trash2, X } from "lucide-react";
 import {
   createDoctorRecommendation,
   deleteDoctorRecommendation,
   updateDoctorRecommendation,
   type StoredRecommendation,
 } from "../lib/recommendationsApi";
+import type { RecommendationDraftFromEvidence } from "./PatientKnowledgeGraphPanel";
 
 interface DoctorRecommendationManagerProps {
   patientId: string;
   items: StoredRecommendation[];
   onRefresh: () => Promise<void> | void;
+  draftSeed?: RecommendationDraftFromEvidence | null;
+  onDraftConsumed?: () => void;
 }
 
 const CATEGORIES = ["Monitoring", "Nutrition", "Activity", "Medication", "Lifestyle"];
@@ -20,6 +23,8 @@ export function DoctorRecommendationManager({
   patientId,
   items,
   onRefresh,
+  draftSeed,
+  onDraftConsumed,
 }: DoctorRecommendationManagerProps) {
   const [showAdd, setShowAdd] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -28,8 +33,11 @@ export function DoctorRecommendationManager({
   const [rationale, setRationale] = useState("");
   const [category, setCategory] = useState("Monitoring");
   const [priority, setPriority] = useState("Routine");
+  const [evidenceSourceRefs, setEvidenceSourceRefs] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const prevPatientIdRef = useRef(patientId);
+  const formRef = useRef<HTMLFormElement | null>(null);
 
   const resetForm = () => {
     setTitle("");
@@ -37,10 +45,47 @@ export function DoctorRecommendationManager({
     setRationale("");
     setCategory("Monitoring");
     setPriority("Routine");
+    setEvidenceSourceRefs([]);
     setEditingId(null);
     setShowAdd(false);
     setError("");
+    onDraftConsumed?.();
   };
+
+  useEffect(() => {
+    if (prevPatientIdRef.current === patientId) return;
+    prevPatientIdRef.current = patientId;
+    setTitle("");
+    setMessage("");
+    setRationale("");
+    setCategory("Monitoring");
+    setPriority("Routine");
+    setEvidenceSourceRefs([]);
+    setEditingId(null);
+    setShowAdd(false);
+    setError("");
+  }, [patientId]);
+
+  useEffect(() => {
+    if (!draftSeed) return;
+    setEditingId(null);
+    setShowAdd(true);
+    setTitle(draftSeed.title || "");
+    setMessage(draftSeed.patientMessage || "");
+    const refs = Array.isArray(draftSeed.sourceRefs) ? draftSeed.sourceRefs.filter(Boolean) : [];
+    const baseRationale = (draftSeed.rationale || "").trim();
+    const hasRefsInRationale = refs.length === 0 || refs.every((ref) => baseRationale.includes(ref));
+    setRationale(
+      hasRefsInRationale
+        ? baseRationale
+        : `${baseRationale}${baseRationale ? " · " : ""}Sources: ${refs.join(", ")}`,
+    );
+    setCategory(CATEGORIES.includes(draftSeed.category) ? draftSeed.category : "Monitoring");
+    setPriority(PRIORITIES.includes(draftSeed.priority) ? draftSeed.priority : "For review");
+    setEvidenceSourceRefs(refs);
+    setError("");
+    formRef.current?.scrollIntoView?.({ behavior: "smooth", block: "nearest" });
+  }, [draftSeed]);
 
   const startEdit = (item: StoredRecommendation) => {
     setEditingId(item.id);
@@ -50,6 +95,7 @@ export function DoctorRecommendationManager({
     setRationale(item.rationale || "");
     setCategory(item.category || "Monitoring");
     setPriority(item.priority || "Routine");
+    setEvidenceSourceRefs([]);
     setError("");
   };
 
@@ -139,9 +185,15 @@ export function DoctorRecommendationManager({
       )}
 
       {showAdd && (
-        <form onSubmit={handleSave} className="rounded-xl border border-clinical-border bg-clinical-ground p-3 space-y-2.5">
-          <div className="text-xs font-semibold text-clinical-ink">
-            {editingId ? "Edit recommendation" : "New doctor recommendation"}
+        <form ref={formRef} onSubmit={handleSave} className="rounded-xl border border-clinical-border bg-clinical-ground p-3 space-y-2.5" data-testid="doctor-recommendation-form">
+          <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs font-semibold text-clinical-ink">
+            <span>{editingId ? "Edit recommendation" : "New doctor recommendation"}</span>
+            {!editingId && evidenceSourceRefs.length > 0 && (
+              <span className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
+                <BookOpen className="h-3 w-3" />
+                KG Evidence {evidenceSourceRefs.join(", ")}
+              </span>
+            )}
           </div>
           <input
             type="text"

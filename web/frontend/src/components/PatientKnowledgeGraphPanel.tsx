@@ -1,0 +1,1039 @@
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import cytoscape, { type Core, type ElementDefinition } from "cytoscape";
+import {
+  Activity,
+  BrainCircuit,
+  CheckCircle2,
+  FileSignature,
+  Info,
+  Maximize2,
+  Minimize2,
+  RefreshCw,
+  RotateCcw,
+  ShieldCheck,
+  ZoomIn,
+  ZoomOut,
+} from "lucide-react";
+import type { Patient } from "../types";
+import { getSupabaseClient } from "../lib/supabase";
+import { getKnowledgeGraphApiUrl } from "../lib/knowledgeGraphApi";
+
+export interface RecommendationDraftFromEvidence {
+  title: string;
+  patientMessage: string;
+  rationale: string;
+  category: string;
+  priority: string;
+  sourceRefs: string[];
+  nonce?: number;
+}
+
+export interface UnifiedGraphNode {
+  id: string;
+  label: string;
+  category: "patient" | "condition" | "monitoring" | "concept" | "care";
+  kind: string;
+  description: string;
+  sourceRefs: string[];
+  details: Array<{ label: string; value: string }>;
+}
+
+export interface UnifiedGraphEdge {
+  id: string;
+  source: string;
+  target: string;
+  label: string;
+  status: string;
+  sourceRefs: string[];
+  evidenceNote: string;
+}
+
+export interface Neo4jPatientGraphPayload {
+  patient_id: string;
+  elements: {
+    nodes: Array<{ data: Record<string, unknown> }>;
+    edges: Array<{ data: Record<string, unknown> }>;
+  };
+  stats?: {
+    total_nodes?: number;
+    total_edges?: number;
+    condition_count?: number;
+    matched_concept_count?: number;
+    graph_scope?: string;
+  };
+  signals?: Record<string, unknown>;
+}
+
+export interface PatientAnalysisResponse {
+  provider: string;
+  model: string | null;
+  summary: string;
+  observations: string[];
+  followUpQuestions: string[];
+  contextStats: Record<string, number>;
+  safetyNote: string;
+  activeSignals?: Array<{ code: string; label: string; matchedConcepts?: string[] }>;
+  rankedConcepts?: Array<{
+    name: string;
+    category?: string;
+    description?: string;
+    sourceRefs?: string[];
+    relevanceScore?: number;
+  }>;
+  citedSourceRefs?: string[];
+  recommendationDraft?: RecommendationDraftFromEvidence;
+}
+
+interface PatientKnowledgeGraphPanelProps {
+  patient: Patient | null;
+  patientId?: string;
+  isExtended?: boolean;
+  onToggleExtend?: () => void;
+  onDraftRecommendation?: (draft: RecommendationDraftFromEvidence) => void;
+}
+
+function textValue(value: unknown, fallback = "Not recorded"): string {
+  if (value === null || value === undefined || value === "") return fallback;
+  if (Array.isArray(value)) return value.map(String).join(", ") || fallback;
+  return String(value);
+}
+
+function roundMetric(value: number): number {
+  return Number(value.toFixed(1));
+}
+
+function classifyConceptCategory(
+  name: string,
+  rawCategory: string,
+  kind: string,
+): UnifiedGraphNode["category"] {
+  const k = kind.toLowerCase();
+  if (k === "patient" || k === "patient record") return "patient";
+  if (k === "condition") return "condition";
+  if (k === "recorded information" || k === "biomarker") return "monitoring";
+  if (k === "medicalconcept") return "concept";
+  const combined = (rawCategory + " " + name).toLowerCase();
+  if (/disease|condition|complication|diabetes|hypoglyc|hyperglyc|crisis/.test(combined)) return "condition";
+  if (/monitor|metric|measurement|hba1c|glucose|cgm|cbg|indicator|egfr|bmi/.test(combined)) return "monitoring";
+  return "concept";
+}
+
+export function buildPatientMetricsSummary(
+  patient: Patient | null,
+  patientId?: string,
+): Array<{ label: string; value: string; tone: "neutral" | "warn" | "alert" }> {
+  if (!patient || (patientId && patientId !== patient.id)) return [];
+  const items: Array<{ label: string; value: string; tone: "neutral" | "warn" | "alert" }> = [];
+  if (typeof patient.hba1c === "number" && Number.isFinite(patient.hba1c) && patient.hba1c > 0) {
+    items.push({
+      label: "HbA1c",
+      value: `${roundMetric(patient.hba1c)}%`,
+      tone: patient.hba1c >= 8.0 ? "alert" : patient.hba1c >= 7.0 ? "warn" : "neutral",
+    });
+  }
+  const tir =
+    typeof patient.cgmSummary?.timeInRangePct === "number" && Number.isFinite(patient.cgmSummary.timeInRangePct)
+      ? patient.cgmSummary.timeInRangePct
+      : typeof patient.timeInRangePct === "number" && Number.isFinite(patient.timeInRangePct)
+      ? patient.timeInRangePct
+      : NaN;
+  const validReadings = (patient.cgmReadings ?? []).filter(
+    (r) => Number.isFinite(r.cgm) && r.cgm > 0 && Number.isFinite(r.timestamp),
+  );
+  if (validReadings.length > 0 && Number.isFinite(tir) && tir >= 0 && tir <= 100) {
+    items.push({
+      label: "Time in Range",
+      value: `${roundMetric(tir)}%`,
+      tone: tir < 50 ? "alert" : tir < 70 ? "warn" : "neutral",
+    });
+  }
+  if (typeof patient.fastingGlucose === "number" && Number.isFinite(patient.fastingGlucose) && patient.fastingGlucose > 0) {
+    items.push({
+      label: "Fasting glucose",
+      value: `${roundMetric(patient.fastingGlucose)} mmol/L`,
+      tone: patient.fastingGlucose > 7.0 ? "warn" : "neutral",
+    });
+  }
+  if (typeof patient.bmi === "number" && Number.isFinite(patient.bmi) && patient.bmi > 0) {
+    items.push({
+      label: "BMI",
+      value: `${roundMetric(patient.bmi)} kg/m²`,
+      tone: patient.bmi >= 28 ? "warn" : "neutral",
+    });
+  }
+  return items;
+}
+
+export function buildPatientGlycemicSignals(patient: Patient | null): Record<string, unknown> {
+  if (!patient) return {};
+  const signals: Record<string, unknown> = {};
+  if (typeof patient.hba1c === "number" && Number.isFinite(patient.hba1c) && patient.hba1c > 0) {
+    signals.hba1c = roundMetric(patient.hba1c);
+  }
+  if (typeof patient.fastingGlucose === "number" && Number.isFinite(patient.fastingGlucose) && patient.fastingGlucose > 0) {
+    signals.fastingGlucose = roundMetric(patient.fastingGlucose);
+  }
+  if (typeof patient.bmi === "number" && Number.isFinite(patient.bmi) && patient.bmi > 0) {
+    signals.bmi = roundMetric(patient.bmi);
+  }
+  const summary = patient.cgmSummary;
+  const validReadings = (patient.cgmReadings ?? []).filter(
+    (r) => Number.isFinite(r.cgm) && r.cgm > 0 && Number.isFinite(r.timestamp),
+  );
+  const hasCgmObservations = validReadings.length > 0 || (summary?.totalReadings ?? 0) > 0;
+  if (hasCgmObservations) {
+    const tir = summary?.timeInRangePct ?? patient.timeInRangePct;
+    if (typeof tir === "number" && Number.isFinite(tir) && tir >= 0 && tir <= 100) {
+      signals.timeInRangePct = roundMetric(tir);
+    }
+    if (typeof summary?.timeBelowRangePct === "number" && Number.isFinite(summary.timeBelowRangePct)) {
+      signals.timeBelowRangePct = roundMetric(summary.timeBelowRangePct);
+      if (summary.timeBelowRangePct > 0) signals.hasHypoglycemia = true;
+    }
+    if (typeof summary?.timeAboveRangePct === "number" && Number.isFinite(summary.timeAboveRangePct)) {
+      signals.timeAboveRangePct = roundMetric(summary.timeAboveRangePct);
+      if (summary.timeAboveRangePct >= 25) signals.hasHyperglycemia = true;
+    }
+    if (typeof summary?.cvPct === "number" && Number.isFinite(summary.cvPct)) {
+      signals.cvPct = roundMetric(summary.cvPct);
+    }
+    if (typeof summary?.meanGlucose === "number" && Number.isFinite(summary.meanGlucose)) {
+      signals.meanGlucose = roundMetric(summary.meanGlucose);
+    }
+  }
+  if (patient.riskCategory && patient.riskCategory !== "Unknown") {
+    signals.riskCategory = patient.riskCategory;
+  }
+  return signals;
+}
+
+/**
+ * Composes recorded patient facts + biomarkers with Neo4j Aura :MedicalConcept nodes and reviewed links.
+ * Never fabricates missing clinical values, diagnoses, or unrecorded sensors.
+ */
+export function composeUnifiedPatientGraph(
+  patient: Patient | null,
+  neo4jGraph?: Neo4jPatientGraphPayload | null,
+  patientId?: string,
+): { nodes: UnifiedGraphNode[]; edges: UnifiedGraphEdge[] } {
+  if (!patient || (patientId && patientId !== patient.id)) {
+    return { nodes: [], edges: [] };
+  }
+  if (neo4jGraph && neo4jGraph.patient_id && neo4jGraph.patient_id !== patient.id) {
+    neo4jGraph = null;
+  }
+
+  const nodesById = new Map<string, UnifiedGraphNode>();
+  const edgesById = new Map<string, UnifiedGraphEdge>();
+
+  const coreId = neo4jGraph ? "patient" : "patient_core";
+  nodesById.set(coreId, {
+    id: coreId,
+    label: patient.name?.trim() || "Patient record",
+    category: "patient",
+    kind: "Patient record",
+    description: "Authorised patient anchor combining recorded profile metrics with Neo4j clinical ontology.",
+    sourceRefs: [],
+    details: [{ label: "Patient ID", value: patient.id }],
+  });
+
+  if (neo4jGraph?.elements) {
+    for (const element of neo4jGraph.elements.nodes || []) {
+      const data = element.data || {};
+      const rawId = textValue(data.id, "");
+      if (!rawId || rawId === "patient") continue;
+      const label = textValue(data.label, "Unnamed node");
+      const kind = textValue(data.kind, "MedicalConcept");
+      const rawCategory = textValue(data.category, kind);
+      const refs = Array.isArray(data.sourceRefs) ? data.sourceRefs.map(String).filter(Boolean) : [];
+      nodesById.set(rawId, {
+        id: rawId,
+        label,
+        category: classifyConceptCategory(label, rawCategory, kind),
+        kind,
+        description: textValue(
+          data.description,
+          kind === "Condition"
+            ? "Recorded in the selected patient's Supabase summary."
+            : "Reusable MedicalConcept from Neo4j Aura.",
+        ),
+        sourceRefs: refs,
+        details: [
+          { label: "Type", value: kind },
+          { label: "Category", value: rawCategory },
+          ...(refs.length ? [{ label: "Citations", value: refs.join(", ") }] : []),
+        ],
+      });
+    }
+
+    for (const [idx, element] of (neo4jGraph.elements.edges || []).entries()) {
+      const data = element.data || {};
+      const source = textValue(data.source, "");
+      const target = textValue(data.target, "");
+      if (!source || !target) continue;
+      const resolvedSource = source === "patient" ? coreId : source;
+      const resolvedTarget = target === "patient" ? coreId : target;
+      if (!nodesById.has(resolvedSource) || !nodesById.has(resolvedTarget)) continue;
+      const edgeId = textValue(data.id, `neo4j-edge-${idx}`);
+      const refs = Array.isArray(data.sourceRefs) ? data.sourceRefs.map(String).filter(Boolean) : [];
+      edgesById.set(edgeId, {
+        id: edgeId,
+        source: resolvedSource,
+        target: resolvedTarget,
+        label: textValue(data.label, "related to"),
+        status: textValue(data.evidenceStatus, textValue(data.status, "recorded")),
+        sourceRefs: refs,
+        evidenceNote: textValue(data.evidenceNote, ""),
+      });
+    }
+  } else {
+    const condition = patient.condition?.trim();
+    if (condition && !/^(not recorded|unknown|unspecified)$/i.test(condition)) {
+      nodesById.set("node_diabetes", {
+        id: "node_diabetes",
+        label: `Condition: ${condition}`,
+        category: "condition",
+        kind: "Recorded information",
+        description: "From this patient's recorded profile.",
+        sourceRefs: [],
+        details: [{ label: "Condition", value: condition }],
+      });
+      edgesById.set("edge_node_diabetes", {
+        id: "edge_node_diabetes",
+        source: coreId,
+        target: "node_diabetes",
+        label: "has recorded information",
+        status: "recorded",
+        sourceRefs: [],
+        evidenceNote: "",
+      });
+    }
+  }
+
+  const addMeasurement = (
+    id: string,
+    label: string,
+    value: string,
+    conceptMatchNames: string[],
+  ) => {
+    nodesById.set(id, {
+      id,
+      label: `${label}: ${value}`,
+      category: "monitoring",
+      kind: "Recorded information",
+      description: "From this patient's recorded profile or CGM summary.",
+      sourceRefs: [],
+      details: [{ label, value }],
+    });
+    edgesById.set(`edge_${id}`, {
+      id: `edge_${id}`,
+      source: coreId,
+      target: id,
+      label: "has recorded information",
+      status: "recorded",
+      sourceRefs: [],
+      evidenceNote: "",
+    });
+    for (const node of nodesById.values()) {
+      if (
+        node.kind === "MedicalConcept" &&
+        conceptMatchNames.some((targetName) => node.label.toLowerCase() === targetName.toLowerCase())
+      ) {
+        edgesById.set(`match_${id}_${node.id}`, {
+          id: `match_${id}_${node.id}`,
+          source: id,
+          target: node.id,
+          label: "maps to concept",
+          status: "matched",
+          sourceRefs: node.sourceRefs,
+          evidenceNote: "",
+        });
+      }
+    }
+  };
+
+  if (typeof patient.hba1c === "number" && Number.isFinite(patient.hba1c) && patient.hba1c > 0) {
+    addMeasurement("node_hba1c", "HbA1c", `${roundMetric(patient.hba1c)} %`, ["HbA1c"]);
+  }
+  if (
+    typeof patient.fastingGlucose === "number" &&
+    Number.isFinite(patient.fastingGlucose) &&
+    patient.fastingGlucose > 0
+  ) {
+    addMeasurement("node_fasting", "Fasting", `${roundMetric(patient.fastingGlucose)} mmol/L`, ["Fasting Plasma Glucose"]);
+  }
+  if (typeof patient.bmi === "number" && Number.isFinite(patient.bmi) && patient.bmi > 0) {
+    addMeasurement("node_bmi", "BMI", `${roundMetric(patient.bmi)} kg/m²`, ["BMI"]);
+  }
+  const readings = (patient.cgmReadings ?? []).filter(
+    (row) => Number.isFinite(row.cgm) && row.cgm > 0 && Number.isFinite(row.timestamp),
+  );
+  if (readings.length > 0) {
+    addMeasurement("node_cgm", "CGM history", `${readings.length} recorded readings`, ["CGM"]);
+    const tir = patient.cgmSummary?.timeInRangePct ?? patient.timeInRangePct;
+    if (typeof tir === "number" && Number.isFinite(tir) && tir >= 0 && tir <= 100) {
+      addMeasurement("node_glycemic", "Time in range", `${roundMetric(tir)}%`, ["Time in Range"]);
+    }
+  }
+
+  return {
+    nodes: Array.from(nodesById.values()),
+    edges: Array.from(edgesById.values()),
+  };
+}
+
+export function buildDraftFromAnalysis(
+  patient: Patient | null,
+  analysis: PatientAnalysisResponse,
+): RecommendationDraftFromEvidence {
+  const serverDraft = analysis.recommendationDraft;
+  const refs = serverDraft?.sourceRefs?.length
+    ? serverDraft.sourceRefs
+    : analysis.citedSourceRefs ?? [];
+  if (serverDraft && serverDraft.title && serverDraft.patientMessage) {
+    return {
+      title: serverDraft.title,
+      patientMessage: serverDraft.patientMessage,
+      rationale: serverDraft.rationale || analysis.summary,
+      category: serverDraft.category || "Monitoring",
+      priority: serverDraft.priority || "For review",
+      sourceRefs: refs,
+      nonce: Date.now(),
+    };
+  }
+  const citeSuffix = refs.length ? ` (Literature sources: ${refs.join(", ")})` : "";
+  return {
+    title: "Review glycemic profile and clinical evidence",
+    patientMessage:
+      "Your care team reviewed your latest glucose profile and clinical guidance. Please follow your agreed monitoring routine and discuss any pattern changes at your next check-in.",
+    rationale: `${analysis.summary}${citeSuffix}`,
+    category: "Monitoring",
+    priority: patient?.riskCategory === "High" ? "Urgent" : "For review",
+    sourceRefs: refs,
+    nonce: Date.now(),
+  };
+}
+
+async function fetchDoctorKgEndpoint<T>(
+  path: string,
+  method: "GET" | "POST" = "GET",
+  body?: Record<string, unknown>,
+  signal?: AbortSignal,
+): Promise<T> {
+  const client = getSupabaseClient();
+  if (!client) throw new Error("Supabase authentication is not configured.");
+  const { data, error } = await client.auth.getSession();
+  if (error) throw new Error(error.message);
+  if (!data.session) throw new Error("Sign in as an authorised Doctor to load Neo4j evidence.");
+  const response = await fetch(`${getKnowledgeGraphApiUrl()}${path}`, {
+    method,
+    signal,
+    headers: {
+      Authorization: `Bearer ${data.session.access_token}`,
+      Accept: "application/json",
+      ...(method === "POST" ? { "Content-Type": "application/json" } : {}),
+    },
+    ...(method === "POST" ? { body: JSON.stringify(body ?? {}) } : {}),
+  });
+  const contentType = response.headers.get("content-type") || "";
+  const payload = contentType.includes("application/json") ? await response.json() : {};
+  if (!response.ok) {
+    throw new Error(typeof payload.error === "string" ? payload.error : `Request failed (${response.status}).`);
+  }
+  return payload as T;
+}
+
+export function PatientKnowledgeGraphPanel({
+  patient,
+  patientId,
+  isExtended = false,
+  onToggleExtend,
+  onDraftRecommendation,
+}: PatientKnowledgeGraphPanelProps) {
+  const effectivePatientId = patientId || patient?.id || "";
+  const [neo4jGraph, setNeo4jGraph] = useState<Neo4jPatientGraphPayload | null>(null);
+  const [graphLoading, setGraphLoading] = useState(false);
+  const [graphError, setGraphError] = useState("");
+  const [analysis, setAnalysis] = useState<PatientAnalysisResponse | null>(null);
+  const [analysisLoading, setAnalysisLoading] = useState(false);
+  const [analysisError, setAnalysisError] = useState("");
+  const [selectedCategory, setSelectedCategory] = useState<string>("all");
+  const [selectedNodeId, setSelectedNodeId] = useState<string>("");
+  const [refreshSeq, setRefreshSeq] = useState(0);
+
+  const cyContainerRef = useRef<HTMLDivElement | null>(null);
+  const cyRef = useRef<Core | null>(null);
+
+  useEffect(() => {
+    setNeo4jGraph(null);
+    setGraphError("");
+    setAnalysis(null);
+    setAnalysisError("");
+    setSelectedNodeId("");
+    if (!effectivePatientId || !patient || patient.id !== effectivePatientId) return undefined;
+
+    const controller = new AbortController();
+    let active = true;
+    setGraphLoading(true);
+    void fetchDoctorKgEndpoint<Neo4jPatientGraphPayload>(
+      `/api/doctor/patients/${encodeURIComponent(effectivePatientId)}/knowledge-graph`,
+      "GET",
+      undefined,
+      controller.signal,
+    )
+      .then((result) => {
+        if (!active) return;
+        if (result && Array.isArray(result.elements?.nodes) && Array.isArray(result.elements?.edges)) {
+          setNeo4jGraph(result);
+        }
+      })
+      .catch((err: unknown) => {
+        if (!active || controller.signal.aborted) return;
+        setGraphError(err instanceof Error ? err.message : "Neo4j clinical concepts unavailable.");
+      })
+      .finally(() => {
+        if (active && !controller.signal.aborted) setGraphLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [effectivePatientId, patient?.id, refreshSeq]);
+
+  const metricsSummary = useMemo(
+    () => buildPatientMetricsSummary(patient, effectivePatientId),
+    [patient, effectivePatientId],
+  );
+
+  const unifiedGraph = useMemo(
+    () => composeUnifiedPatientGraph(patient, neo4jGraph, effectivePatientId),
+    [patient, neo4jGraph, effectivePatientId],
+  );
+
+  const filteredNodes = useMemo(() => {
+    if (selectedCategory === "all") return unifiedGraph.nodes;
+    return unifiedGraph.nodes.filter(
+      (n) => n.category === "patient" || n.category === selectedCategory,
+    );
+  }, [unifiedGraph.nodes, selectedCategory]);
+
+  const visibleNodeIds = useMemo(() => new Set(filteredNodes.map((n) => n.id)), [filteredNodes]);
+  const visibleEdges = useMemo(
+    () => unifiedGraph.edges.filter((e) => visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)),
+    [unifiedGraph.edges, visibleNodeIds],
+  );
+
+  const selectedNode = useMemo(
+    () =>
+      filteredNodes.find((n) => n.id === selectedNodeId) ||
+      filteredNodes[0] ||
+      unifiedGraph.nodes.find((n) => n.id === selectedNodeId) ||
+      unifiedGraph.nodes[0],
+    [unifiedGraph.nodes, filteredNodes, selectedNodeId],
+  );
+
+  const nodeLabelById = useMemo(
+    () => new Map(unifiedGraph.nodes.map((n) => [n.id, n.label])),
+    [unifiedGraph.nodes],
+  );
+
+  const connectedReviewedEdges = useMemo(() => {
+    if (!selectedNode) return [];
+    return unifiedGraph.edges.filter(
+      (e) =>
+        (e.source === selectedNode.id || e.target === selectedNode.id) &&
+        e.status === "reviewed",
+    );
+  }, [unifiedGraph.edges, selectedNode]);
+
+  useEffect(() => {
+    if (!cyContainerRef.current) return undefined;
+    const elements: ElementDefinition[] = [
+      ...filteredNodes.map((node) => ({
+        data: {
+          id: node.id,
+          label: node.label,
+          category: node.category,
+          kind: node.kind,
+        },
+      })),
+      ...visibleEdges.map((edge) => ({
+        data: {
+          id: edge.id,
+          source: edge.source,
+          target: edge.target,
+          label: edge.label,
+          status: edge.status,
+        },
+      })),
+    ];
+
+    const cy = cytoscape({
+      container: cyContainerRef.current,
+      elements,
+      style: [
+        {
+          selector: "node",
+          style: {
+            "background-color": "#f5f3ff",
+            "border-color": "#c4b5fd",
+            "border-width": 1.5,
+            shape: "round-rectangle",
+            width: "label",
+            height: "label",
+            padding: "8px 10px",
+            label: "data(label)",
+            color: "#0f172a",
+            "font-size": 9,
+            "font-weight": 600,
+            "text-wrap": "wrap",
+            "text-max-width": "92px",
+            "text-valign": "center",
+            "text-halign": "center",
+          },
+        },
+        {
+          selector: 'node[category = "patient"]',
+          style: {
+            "background-color": "#0f766e",
+            "border-color": "#0f766e",
+            color: "#ffffff",
+            "font-size": 10,
+            "font-weight": 700,
+            padding: "10px 14px",
+          },
+        },
+        {
+          selector: 'node[category = "condition"]',
+          style: {
+            "background-color": "#fff7ed",
+            "border-color": "#fdba74",
+            color: "#9a3412",
+          },
+        },
+        {
+          selector: 'node[category = "monitoring"]',
+          style: {
+            "background-color": "#ecfeff",
+            "border-color": "#67e8f9",
+            color: "#155e75",
+          },
+        },
+        {
+          selector: 'node[category = "care"]',
+          style: {
+            "background-color": "#f0fdf4",
+            "border-color": "#86efac",
+            color: "#166534",
+          },
+        },
+        {
+          selector: "node.is-selected",
+          style: {
+            "border-color": "#0d9488",
+            "border-width": 3,
+            "overlay-color": "#14b8a6",
+            "overlay-opacity": 0.15,
+            "overlay-padding": 5,
+          },
+        },
+        {
+          selector: "edge",
+          style: {
+            width: 1.2,
+            "line-color": "#cbd5e1",
+            "target-arrow-color": "#94a3b8",
+            "target-arrow-shape": "triangle",
+            "arrow-scale": 0.8,
+            "curve-style": "bezier",
+            label: "data(label)",
+            "font-size": 7,
+            color: "#64748b",
+            "text-rotation": "autorotate",
+            "text-background-color": "#ffffff",
+            "text-background-opacity": 0.85,
+            "text-background-padding": "2px",
+          },
+        },
+        {
+          selector: 'edge[status = "reviewed"]',
+          style: {
+            "line-color": "#0f766e",
+            "target-arrow-color": "#0f766e",
+            width: 1.6,
+          },
+        },
+        {
+          selector: 'edge[status = "candidate_for_review"]',
+          style: {
+            "line-style": "dashed",
+            "line-color": "#f59e0b",
+            "target-arrow-color": "#f59e0b",
+          },
+        },
+      ],
+      layout: {
+        name: "cose",
+        animate: false,
+        fit: true,
+        padding: 24,
+        nodeRepulsion: 6800,
+        idealEdgeLength: 85,
+        gravity: 0.32,
+        numIter: 420,
+      },
+      minZoom: 0.35,
+      maxZoom: 2.5,
+      wheelSensitivity: 0.2,
+    });
+
+    cyRef.current = cy;
+    cy.on("tap", "node", (event) => {
+      setSelectedNodeId(event.target.id());
+    });
+    if (selectedNode?.id && cy.getElementById(selectedNode.id).length) {
+      cy.getElementById(selectedNode.id).addClass("is-selected");
+    }
+
+    return () => {
+      cy.destroy();
+      cyRef.current = null;
+    };
+  }, [filteredNodes, visibleEdges]);
+
+  useEffect(() => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.nodes().removeClass("is-selected");
+    if (selectedNode?.id && cy.getElementById(selectedNode.id).length) {
+      cy.getElementById(selectedNode.id).addClass("is-selected");
+    }
+  }, [selectedNode?.id]);
+
+  useEffect(() => {
+    if (!cyRef.current) return undefined;
+    const timer = setTimeout(() => {
+      cyRef.current?.resize();
+      cyRef.current?.fit(undefined, 24);
+    }, 320);
+    return () => clearTimeout(timer);
+  }, [isExtended]);
+
+  const handleRunAnalysis = async () => {
+    if (!effectivePatientId || analysisLoading) return;
+    setAnalysisLoading(true);
+    setAnalysisError("");
+    try {
+      const result = await fetchDoctorKgEndpoint<PatientAnalysisResponse>(
+        `/api/doctor/patients/${encodeURIComponent(effectivePatientId)}/knowledge-graph/analysis`,
+        "POST",
+        { signals: buildPatientGlycemicSignals(patient) },
+      );
+      setAnalysis(result);
+    } catch (err: unknown) {
+      setAnalysisError(err instanceof Error ? err.message : "Could not analyse patient knowledge graph.");
+    } finally {
+      setAnalysisLoading(false);
+    }
+  };
+
+  const matchedConceptCount = neo4jGraph?.stats?.matched_concept_count ?? 0;
+
+  return (
+    <div className="mt-4 space-y-3.5" data-testid="patient-kg-panel">
+      <div className="flex items-center justify-between gap-2">
+        <div className="min-w-0">
+          <span className="text-xs font-bold text-slate-900">Patient Evidence &amp; KG</span>
+          <p className="text-xs text-slate-500 truncate">
+            {graphLoading
+              ? "Syncing Neo4j Aura concepts…"
+              : neo4jGraph
+              ? `Neo4j Aura · ${matchedConceptCount} matched concept${matchedConceptCount === 1 ? "" : "s"}`
+              : "Recorded metrics & clinical ontology"}
+          </p>
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={() => cyRef.current?.zoom(cyRef.current.zoom() * 1.25)}
+            aria-label="Zoom in"
+            className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 transition"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => cyRef.current?.zoom(cyRef.current.zoom() * 0.8)}
+            aria-label="Zoom out"
+            className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 transition"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          {onToggleExtend && (
+            <button
+              type="button"
+              onClick={onToggleExtend}
+              aria-label={isExtended ? "Collapse graph view" : "Expand graph view"}
+              aria-pressed={isExtended}
+              title={isExtended ? "Collapse graph view" : "Expand graph view"}
+              className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 transition"
+            >
+              {isExtended ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory("all");
+              setSelectedNodeId("");
+              setRefreshSeq((v) => v + 1);
+              cyRef.current?.fit(undefined, 24);
+            }}
+            aria-label="Reset graph"
+            className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 transition"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        </div>
+      </div>
+
+      {/* Live Patient Metrics Summary Strip */}
+      {metricsSummary.length > 0 && (
+        <div className="grid grid-cols-2 gap-1.5" data-testid="patient-kg-metrics">
+          {metricsSummary.map((metric) => (
+            <div
+              key={metric.label}
+              className={
+                "rounded-xl border px-2.5 py-1.5 text-xs " +
+                (metric.tone === "alert"
+                  ? "border-rose-200 bg-rose-50/70 text-rose-900"
+                  : metric.tone === "warn"
+                  ? "border-amber-200 bg-amber-50/70 text-amber-900"
+                  : "border-slate-200 bg-slate-50/80 text-slate-800")
+              }
+            >
+              <span className="block text-[10px] font-medium opacity-75">{metric.label}</span>
+              <span className="font-bold">{metric.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {graphError && (
+        <div className="flex items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
+          <span className="truncate">{graphError}</span>
+          <button
+            type="button"
+            onClick={() => setRefreshSeq((v) => v + 1)}
+            className="inline-flex shrink-0 items-center gap-1 font-semibold underline"
+          >
+            <RefreshCw className="h-3 w-3" /> Retry
+          </button>
+        </div>
+      )}
+
+      {/* Category Filter Chips */}
+      <div className="flex flex-wrap gap-1">
+        {[
+          { id: "all", label: "All" },
+          { id: "condition", label: "Conditions" },
+          { id: "monitoring", label: "Biomarkers" },
+          { id: "concept", label: "Ontology Concepts" },
+        ].map((chip) => (
+          <button
+            key={chip.id}
+            type="button"
+            onClick={() => setSelectedCategory(chip.id)}
+            className={`rounded-lg px-2 py-1 text-xs font-semibold transition ${
+              selectedCategory === chip.id
+                ? "bg-purple-100 text-purple-900 font-bold"
+                : "bg-slate-100 text-slate-600 hover:bg-slate-200"
+            }`}
+          >
+            {chip.label}
+          </button>
+        ))}
+      </div>
+
+      {/* Cytoscape Canvas */}
+      <div className="relative overflow-hidden rounded-2xl border border-slate-200 bg-slate-50/70">
+        <div
+          ref={cyContainerRef}
+          className={`w-full cursor-grab active:cursor-grabbing ${isExtended ? "h-[380px]" : "h-[260px]"}`}
+          role="img"
+          aria-label="Interactive patient knowledge graph"
+        />
+        <div className="pointer-events-none absolute bottom-2 right-2 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-500 shadow-sm">
+          Tap node to inspect
+        </div>
+      </div>
+
+      {/* Selected Node & Citation Inspector */}
+      {selectedNode && (
+        <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-xs">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <span
+                className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                  selectedNode.category === "patient"
+                    ? "bg-teal-600"
+                    : selectedNode.category === "condition"
+                    ? "bg-amber-500"
+                    : selectedNode.category === "monitoring"
+                    ? "bg-cyan-500"
+                    : selectedNode.category === "care"
+                    ? "bg-emerald-500"
+                    : "bg-purple-500"
+                }`}
+              />
+              <h4 className="font-bold text-slate-900 truncate">{selectedNode.label}</h4>
+            </div>
+            <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-xs font-semibold text-slate-600 shrink-0">
+              {selectedNode.kind}
+            </span>
+          </div>
+
+          <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{selectedNode.description}</p>
+
+          {selectedNode.details.length > 0 && (
+            <dl className="mt-2.5 grid grid-cols-2 gap-1.5 border-t border-slate-200/70 pt-2 text-xs">
+              {selectedNode.details.map((detail) => (
+                <div key={detail.label} className="min-w-0">
+                  <dt className="text-slate-400 truncate">{detail.label}</dt>
+                  <dd className="font-semibold text-slate-700 truncate">{detail.value}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+
+          {connectedReviewedEdges.length > 0 && (
+            <div className="mt-2.5 space-y-1 border-t border-slate-200/70 pt-2">
+              <p className="text-[11px] font-semibold text-teal-800">Reviewed ontology evidence:</p>
+              {connectedReviewedEdges.slice(0, 3).map((edge) => {
+                const srcLabel = nodeLabelById.get(edge.source) || edge.source;
+                const tgtLabel = nodeLabelById.get(edge.target) || edge.target;
+                return (
+                  <p key={edge.id} className="text-[11px] leading-4 text-slate-600">
+                    • {srcLabel} → {edge.label} → {tgtLabel}
+                    {edge.sourceRefs.length > 0 ? ` (${edge.sourceRefs.join(", ")})` : ""}
+                  </p>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Upgraded Graph Analysis + Recommendation Bridge */}
+      <section className="rounded-2xl border border-indigo-200/90 bg-indigo-50/50 p-3.5 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div className="flex items-start gap-2 min-w-0">
+            <BrainCircuit className="mt-0.5 h-4 w-4 shrink-0 text-indigo-700" />
+            <div className="min-w-0">
+              <h3 className="text-xs font-bold text-indigo-950">Graph Analysis</h3>
+              <p className="mt-0.5 text-[11px] leading-4 text-indigo-900/80">
+                Combines HbA1c, CGM Time in Range, and recorded conditions with reviewed Neo4j relationships.
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            disabled={analysisLoading || !effectivePatientId}
+            onClick={() => void handleRunAnalysis()}
+            className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-indigo-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-50"
+          >
+            <Activity className={"h-3.5 w-3.5 " + (analysisLoading ? "animate-pulse" : "")} />
+            {analysisLoading ? "Analysing…" : analysis ? "Re-run" : "Analyse graph"}
+          </button>
+        </div>
+
+        {analysisError && (
+          <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs text-rose-800">
+            {analysisError}
+          </p>
+        )}
+
+        {analysis && (
+          <div className="space-y-2.5 rounded-xl border border-indigo-100 bg-white p-3 text-xs">
+            <p className="leading-relaxed text-slate-700">{analysis.summary}</p>
+
+            {!!analysis.activeSignals?.length && (
+              <div className="flex flex-wrap gap-1">
+                {analysis.activeSignals.map((sig) => (
+                  <span
+                    key={sig.code}
+                    className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                  >
+                    {sig.label}
+                  </span>
+                ))}
+              </div>
+            )}
+
+            {!!analysis.citedSourceRefs?.length && (
+              <p className="text-[11px] text-slate-600">
+                <span className="font-semibold text-slate-800">Cited sources:</span>{" "}
+                {analysis.citedSourceRefs.join(", ")}
+              </p>
+            )}
+
+            {!!analysis.observations?.length && (
+              <ul className="space-y-1 border-t border-slate-100 pt-2 text-[11px] leading-4 text-slate-600">
+                {analysis.observations.slice(0, 4).map((obs, idx) => (
+                  <li key={idx} className="flex items-start gap-1.5">
+                    <CheckCircle2 className="mt-0.5 h-3 w-3 shrink-0 text-teal-700" />
+                    <span>{obs}</span>
+                  </li>
+                ))}
+              </ul>
+            )}
+
+            {!!analysis.followUpQuestions?.length && (
+              <div className="border-t border-slate-100 pt-2 text-[11px] text-slate-500">
+                <span className="inline-flex items-center gap-1 font-semibold text-slate-700">
+                  <ShieldCheck className="h-3 w-3 text-teal-700" /> Clinician check:
+                </span>{" "}
+                {analysis.followUpQuestions[0]}
+              </div>
+            )}
+
+            {onDraftRecommendation && (
+              <button
+                type="button"
+                onClick={() => onDraftRecommendation(buildDraftFromAnalysis(patient, analysis))}
+                className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800 transition"
+              >
+                <FileSignature className="h-3.5 w-3.5" />
+                Draft Recommendation from Evidence
+              </button>
+            )}
+
+            <p className="flex items-start gap-1 text-[10px] leading-4 text-slate-400">
+              <Info className="mt-0.5 h-3 w-3 shrink-0" />
+              <span>{analysis.safetyNote}</span>
+            </p>
+          </div>
+        )}
+      </section>
+
+      {/* Legend */}
+      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-xs text-slate-500">
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-teal-600" /> Patient
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-amber-500" /> Condition
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-cyan-500" /> Biomarker
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-purple-500" /> Ontology
+        </span>
+      </div>
+    </div>
+  );
+}
+
+export default PatientKnowledgeGraphPanel;

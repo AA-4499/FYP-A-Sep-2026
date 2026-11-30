@@ -35,7 +35,6 @@ export type PatientModule =
   | "patient_profile"
   | "patient_monitoring"
   | "patient_digital_twin"
-  | "patient_knowledge_graph"
   | "patient_recommendations"
   | "patient_reports"
   | "patient_lab_results"

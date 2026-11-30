@@ -1,28 +1,103 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import test from 'node:test';
 import ts from 'typescript';
 import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
+import { act, create } from 'react-test-renderer';
 
-const source = readFileSync(new URL('../src/components/PatientRightSidebar.tsx', import.meta.url), 'utf8');
+const require = createRequire(import.meta.url);
 
-let { outputText } = ts.transpileModule(source, {
-  compilerOptions: {
-    target: ts.ScriptTarget.ES2020,
-    module: ts.ModuleKind.ESNext,
-    jsx: ts.JsxEmit.React,
+function loadTsModule(relative, mocks = {}) {
+  const source = readFileSync(new URL(relative, import.meta.url), 'utf8');
+  const js = ts.transpileModule(source, {
+    compilerOptions: {
+      target: ts.ScriptTarget.ES2020,
+      module: ts.ModuleKind.CommonJS,
+      jsx: ts.JsxEmit.ReactJSX,
+      esModuleInterop: true,
+    },
+  }).outputText;
+  const mod = { exports: {} };
+  new Function('require', 'module', 'exports', js)(
+    (id) => (Object.hasOwn(mocks, id) ? mocks[id] : require(id)),
+    mod,
+    mod.exports,
+  );
+  return mod.exports;
+}
+
+let lastTapHandler = null;
+let cyFitCalls = 0;
+const mockCytoscape = () => ({
+  on(event, _selector, handler) {
+    if (event === 'tap' && typeof handler === 'function') {
+      lastTapHandler = handler;
+    }
   },
+  nodes: () => ({ removeClass() {}, style() {}, forEach() {} }),
+  edges: () => ({ style() {}, forEach() {} }),
+  elements: () => ({ filter: () => ({ length: 1 }) }),
+  getElementById: () => ({ length: 1, addClass() {} }),
+  center() {},
+  maxZoom: () => 2.4,
+  zoom: () => 1,
+  resize() {},
+  fit() {
+    cyFitCalls += 1;
+  },
+  destroy() {},
 });
 
-outputText = outputText.replace(
-  /from (['"])(react|lucide-react|cytoscape)\1/g,
-  (_, quote, specifier) => `from ${JSON.stringify(import.meta.resolve(specifier))}`
+let mockSession = { access_token: 'doctor-jwt-token' };
+const supabaseMock = {
+  getSupabaseClient: () => ({
+    auth: {
+      getSession: async () => ({ data: { session: mockSession }, error: null }),
+      getUser: async () => ({ data: { user: { id: 'doctor-1' } }, error: null }),
+    },
+  }),
+};
+const kgApiMock = {
+  getKnowledgeGraphApiUrl: () => 'https://kg.example.test',
+};
+
+const panelMod = loadTsModule('../src/components/PatientKnowledgeGraphPanel.tsx', {
+  cytoscape: mockCytoscape,
+  '../lib/supabase': supabaseMock,
+  '../lib/knowledgeGraphApi': kgApiMock,
+});
+
+const { generatePatientGraph, composeUnifiedPatientGraph, PatientRightSidebar } = loadTsModule(
+  '../src/components/PatientRightSidebar.tsx',
+  {
+    './PatientKnowledgeGraphPanel': panelMod,
+  },
 );
 
-const { generatePatientGraph, PatientRightSidebar } = await import(
-  `data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`
+const { DoctorRecommendationManager } = loadTsModule(
+  '../src/components/DoctorRecommendationManager.tsx',
+  {
+    '../lib/recommendationsApi': {
+      createDoctorRecommendation: async (x) => x,
+      updateDoctorRecommendation: async (id, x) => ({ id, ...x }),
+      deleteDoctorRecommendation: async () => {},
+    },
+  },
 );
+
+const changesMod = loadTsModule('../src/components/KnowledgeGraphChangesView.tsx', {
+  '../lib/supabase': supabaseMock,
+  '../lib/knowledgeGraphApi': kgApiMock,
+});
+
+const { ClinicalOntologyView } = loadTsModule('../src/components/ClinicalOntologyView.tsx', {
+  cytoscape: mockCytoscape,
+  '../lib/supabase': supabaseMock,
+  '../lib/knowledgeGraphApi': kgApiMock,
+  './KnowledgeGraphChangesView': changesMod,
+});
 
 const mockPatient = {
   id: '2000_0_20201230',
@@ -33,6 +108,17 @@ const mockPatient = {
   bmi: 27.5,
   hasContinuousCGM: true,
   timeInRangePct: 68,
+  cgmSummary: {
+    totalReadings: 96,
+    startDate: '2026-01-01',
+    endDate: '2026-01-02',
+    meanGlucose: 162,
+    timeInRangePct: 68,
+    timeAboveRangePct: 27,
+    timeBelowRangePct: 5,
+    cvPct: 38,
+    dailyProfiles: [],
+  },
   cgmReadings: [{ cgm: 120, date: '2026-01-01T00:00:00Z', timestamp: Date.parse('2026-01-01T00:00:00Z') }],
 };
 
@@ -88,6 +174,31 @@ test('generatePatientGraph constructs comprehensive nodes and edges from patient
   assert.ok(cgmNode.label.includes('recorded readings'), 'Should describe recorded history without claiming a live sensor');
 });
 
+test('composeUnifiedPatientGraph merges Neo4j Aura MedicalConcept nodes, citations, and live patient biomarkers', () => {
+  const neo4jPayload = {
+    patient_id: mockPatient.id,
+    elements: {
+      nodes: [
+        { data: { id: 'patient', label: 'Patient', kind: 'Patient', category: 'patient' } },
+        { data: { id: 'diabetes_type::type-2-diabetes', label: 'Type 2 Diabetes', kind: 'Condition', category: 'diabetes_type' } },
+        { data: { id: 'concept-t2dm', label: 'Type 2 Diabetes', kind: 'MedicalConcept', category: 'Disease', sourceRefs: ['[17]', '[23]'] } },
+        { data: { id: 'concept-hba1c', label: 'HbA1c', kind: 'MedicalConcept', category: 'Health Indicator', sourceRefs: ['[9]', '[20]'] } },
+      ],
+      edges: [
+        { data: { id: 'e1', source: 'patient', target: 'diabetes_type::type-2-diabetes', label: 'has diabetes', evidenceStatus: 'recorded' } },
+        { data: { id: 'e2', source: 'diabetes_type::type-2-diabetes', target: 'concept-t2dm', label: 'matches clinical concept', evidenceStatus: 'matched' } },
+        { data: { id: 'e3', source: 'concept-hba1c', target: 'concept-t2dm', label: 'used for diagnosis of', evidenceStatus: 'reviewed', sourceRefs: ['[23]'] } },
+      ],
+    },
+    stats: { matched_concept_count: 2 },
+  };
+  const merged = composeUnifiedPatientGraph(mockPatient, neo4jPayload, mockPatient.id);
+  assert.ok(merged.nodes.some((n) => n.id === 'concept-t2dm' && n.sourceRefs.includes('[17]')));
+  assert.ok(merged.nodes.some((n) => n.id === 'node_hba1c'));
+  assert.ok(merged.edges.some((e) => e.source === 'node_hba1c' && e.target === 'concept-hba1c' && e.status === 'matched'));
+  assert.ok(merged.edges.some((e) => e.status === 'reviewed' && e.sourceRefs.includes('[23]')));
+});
+
 test('Knowledge Graph is hidden for patient in right sidebar, recommendations shown by default', () => {
   const html = renderToStaticMarkup(
     React.createElement(PatientRightSidebar, {
@@ -96,7 +207,7 @@ test('Knowledge Graph is hidden for patient in right sidebar, recommendations sh
       recommendations: mockRecommendations,
       canViewKnowledgeGraph: false,
       isOpen: true,
-    })
+    }),
   );
 
   assert.ok(html.includes('data-testid="patient-right-sidebar"'), 'Should render sidebar');
@@ -104,12 +215,12 @@ test('Knowledge Graph is hidden for patient in right sidebar, recommendations sh
   assert.ok(html.includes('Review morning glucose patterns'), 'Should show recommendation 1');
   assert.ok(html.includes('Daily post-meal walk'), 'Should show recommendation 2');
   assert.ok(html.includes('Approved by Care Team'), 'Should show approved header');
-  // Knowledge graph must be hidden for patient
   assert.doesNotMatch(html, /Knowledge Graph<\/span>/, 'Knowledge Graph tab must be hidden for patients');
-  assert.doesNotMatch(html, /Personal Health Graph/, 'Knowledge graph content must be hidden for patients');
+  assert.doesNotMatch(html, /Patient Evidence &amp; KG/, 'Patient Evidence & KG panel must be hidden for patients');
+  assert.doesNotMatch(html, /Graph Analysis/, 'Graph Analysis must be hidden for patients');
 });
 
-test('Knowledge Graph in right sidebar can be viewed by doctor', () => {
+test('Unified Patient Evidence & KG in right sidebar can be viewed by doctor', () => {
   const html = renderToStaticMarkup(
     React.createElement(PatientRightSidebar, {
       patient: mockPatient,
@@ -118,13 +229,17 @@ test('Knowledge Graph in right sidebar can be viewed by doctor', () => {
       canViewKnowledgeGraph: true,
       isOpen: true,
       defaultTab: 'knowledge_graph',
-    })
+    }),
   );
 
   assert.ok(html.includes('Knowledge Graph'), 'Doctor should see Knowledge Graph tab');
-  assert.ok(html.includes('Personal Health Graph'), 'Should show Personal Health Graph heading');
+  assert.ok(html.includes('Patient Evidence &amp; KG'), 'Should show unified Patient Evidence & KG heading');
   assert.ok(html.includes('Interactive patient knowledge graph'), 'Should have Cytoscape canvas aria-label');
   assert.ok(html.includes('Biomarkers'), 'Should show Biomarkers category filter');
+  assert.ok(html.includes('Ontology Concepts'), 'Should show Ontology Concepts filter');
+  assert.ok(html.includes('Graph Analysis'), 'Should include Graph Analysis inside Patient Evidence & KG panel');
+  assert.ok(html.includes('7.4%'), 'Should retain live patient HbA1c metric summary');
+  assert.ok(html.includes('68%'), 'Should retain live patient Time in Range metric summary');
 });
 
 test('Right sidebar has hide sidebar button matching left sidebar', () => {
@@ -136,7 +251,7 @@ test('Right sidebar has hide sidebar button matching left sidebar', () => {
       canViewKnowledgeGraph: true,
       isOpen: true,
       onClose: () => {},
-    })
+    }),
   );
 
   assert.ok(html.includes('aria-label="Hide sidebar"'), 'Should render hide sidebar button matching left sidebar');
@@ -150,7 +265,7 @@ test('PatientRightSidebar handles empty recommendations gracefully with empty st
       recommendations: [],
       canViewKnowledgeGraph: false,
       isOpen: true,
-    })
+    }),
   );
 
   assert.ok(html.includes('No recommendations yet'), 'Should render empty state message');
@@ -159,7 +274,17 @@ test('PatientRightSidebar handles empty recommendations gracefully with empty st
 test('missing records never invent diagnoses, treatment, or monitoring', () => {
   assert.deepEqual(generatePatientGraph(null), { nodes: [], edges: [] });
   assert.deepEqual(generatePatientGraph(mockPatient, 'another-record'), { nodes: [], edges: [] });
-  const missing = { ...mockPatient, condition: 'Not recorded', hba1c: NaN, fastingGlucose: NaN, bmi: NaN, weight: undefined, timeInRangePct: NaN, cgmReadings: [] };
+  const missing = {
+    ...mockPatient,
+    condition: 'Not recorded',
+    hba1c: NaN,
+    fastingGlucose: NaN,
+    bmi: NaN,
+    weight: undefined,
+    timeInRangePct: NaN,
+    cgmSummary: undefined,
+    cgmReadings: [],
+  };
   const graph = generatePatientGraph(missing);
   assert.equal(graph.nodes.length, 1);
   assert.equal(graph.edges.length, 0);
@@ -167,10 +292,563 @@ test('missing records never invent diagnoses, treatment, or monitoring', () => {
 });
 
 test('only published recommendations for the selected patient are displayed', () => {
-  const recommendations = [mockRecommendations[0],
+  const recommendations = [
+    mockRecommendations[0],
     { ...mockRecommendations[1], title: 'Unpublished advice', status: 'draft' },
-    { ...mockRecommendations[1], id: 'other', patientId: 'another-record', title: 'Another patient advice' }];
-  const html = renderToStaticMarkup(React.createElement(PatientRightSidebar, { patient: mockPatient, patientId: mockPatient.id, recommendations, isOpen: true }));
+    { ...mockRecommendations[1], id: 'other', patientId: 'another-record', title: 'Another patient advice' },
+  ];
+  const html = renderToStaticMarkup(
+    React.createElement(PatientRightSidebar, {
+      patient: mockPatient,
+      patientId: mockPatient.id,
+      recommendations,
+      isOpen: true,
+    }),
+  );
   assert.match(html, /Review morning glucose patterns/);
   assert.doesNotMatch(html, /Unpublished advice|Another patient advice/);
+});
+
+test('Graph Analysis bridges evidence and citations directly into DoctorRecommendationManager and clears on patient switch', async () => {
+  const originalFetch = globalThis.fetch;
+  const requests = [];
+  globalThis.fetch = async (url, init = {}) => {
+    requests.push({ url: String(url), method: init.method || 'GET', body: init.body ? JSON.parse(init.body) : null });
+    if (String(url).endsWith('/knowledge-graph')) {
+      return new Response(
+        JSON.stringify({
+          patient_id: mockPatient.id,
+          elements: { nodes: [{ data: { id: 'patient', label: 'Patient', kind: 'Patient' } }], edges: [] },
+          stats: { matched_concept_count: 2 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        provider: 'rules',
+        model: null,
+        summary: 'Patient records elevated HbA1c and reduced CGM Time in Range with reviewed ontology links.',
+        observations: ['Time in Range —ASSESSES→ Glycaemic Control ([20], [22]).'],
+        followUpQuestions: ['Check meal timing and post-meal glucose pattern.'],
+        contextStats: { matchedConcepts: 3, reviewedRelationships: 2 },
+        activeSignals: [{ code: 'suboptimal_tir', label: 'Reduced CGM Time in Range (<70%)' }],
+        citedSourceRefs: ['[20]', '[22]'],
+        recommendationDraft: {
+          title: 'Review post-meal glucose pattern and Time in Range',
+          patientMessage: 'Track meal timing and review recurring post-meal peaks with your clinician.',
+          rationale: 'Signals: Reduced CGM Time in Range (<70%) · Literature sources: [20], [22]',
+          category: 'Monitoring',
+          priority: 'For review',
+          sourceRefs: ['[20]', '[22]'],
+        },
+        safetyNote: 'Supports clinician review only.',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  try {
+    function Harness({ activePatient }) {
+      const [draft, setDraft] = React.useState(null);
+      React.useEffect(() => setDraft(null), [activePatient.id]);
+      return React.createElement(PatientRightSidebar, {
+        patient: activePatient,
+        patientId: activePatient.id,
+        recommendations: [],
+        canViewKnowledgeGraph: true,
+        isOpen: true,
+        defaultTab: 'knowledge_graph',
+        onDraftRecommendation: setDraft,
+        doctorControlsSlot: React.createElement(DoctorRecommendationManager, {
+          patientId: activePatient.id,
+          items: [],
+          onRefresh: () => {},
+          draftSeed: draft,
+          onDraftConsumed: () => setDraft(null),
+        }),
+      });
+    }
+
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(Harness, { activePatient: mockPatient }));
+    });
+
+    const hasText = (btn, text) =>
+      btn.children.some((child) => typeof child === 'string' && child.includes(text));
+
+    const analyseBtn = tree.root.findAllByType('button').find((b) => hasText(b, 'Analyse graph'));
+    assert.ok(analyseBtn, 'Expected Analyse graph button');
+    await act(async () => {
+      await analyseBtn.props.onClick();
+    });
+
+    const analysisReq = requests.find((r) => r.url.endsWith('/knowledge-graph/analysis'));
+    assert.ok(analysisReq, 'Expected POST to /knowledge-graph/analysis');
+    assert.equal(analysisReq.body.signals.hba1c, 7.4);
+    assert.equal(analysisReq.body.signals.timeInRangePct, 68);
+    assert.equal(analysisReq.body.signals.timeBelowRangePct, 5);
+
+    const draftBtn = tree.root
+      .findAllByType('button')
+      .find((b) => hasText(b, 'Draft Recommendation from Evidence'));
+    assert.ok(draftBtn, 'Expected Draft Recommendation from Evidence button');
+
+    await act(async () => {
+      draftBtn.props.onClick();
+    });
+
+    const renderedText = JSON.stringify(tree.toJSON());
+    assert.ok(renderedText.includes('KG Evidence'), 'Should show KG Evidence provenance badge');
+    assert.ok(renderedText.includes('[20], [22]'), 'Should pre-fill cited literature sourceRefs');
+    const inputs = tree.root.findAllByType('input');
+    assert.ok(
+      inputs.some((input) => String(input.props.value || '').includes('Review post-meal glucose pattern')),
+      'Title input should be pre-filled from evidence',
+    );
+    assert.ok(
+      inputs.some((input) => String(input.props.value || '').includes('[20], [22]')),
+      'Rationale input should carry literature sourceRefs',
+    );
+
+    // Switching patients must clear the pre-filled draft
+    const nextPatient = { ...mockPatient, id: '2001_0_20210101', name: 'Second Patient' };
+    await act(async () => {
+      tree.update(React.createElement(Harness, { activePatient: nextPatient }));
+    });
+    assert.ok(
+      !JSON.stringify(tree.toJSON()).includes('Review post-meal glucose pattern'),
+      'Switching patient must clear another patient draft recommendation',
+    );
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('ClinicalOntologyView exposes 3 global ontology tabs without patient selector or unguarded Edit graph tab', () => {
+  const html = renderToStaticMarkup(React.createElement(ClinicalOntologyView));
+  assert.ok(html.includes('Clinical Ontology'));
+  assert.ok(html.includes('Clinical Concepts'));
+  assert.ok(html.includes('Literature Sources'));
+  assert.ok(html.includes('Change Proposals'));
+  assert.ok(html.includes('Proposal-first governance'));
+  assert.doesNotMatch(html, /Select patient|Choose an assigned patient/, 'Global ontology must not render patient selector');
+  assert.doesNotMatch(html, /Edit graph|Save concept to Neo4j/, 'Unguarded direct Edit graph must be removed');
+});
+
+test('Route and role boundaries keep Neo4j Patient Evidence & KG Doctor-only and remove patient_knowledge_graph route', () => {
+  const typesSource = readFileSync(new URL('../src/types/index.ts', import.meta.url), 'utf8');
+  const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
+  const patientWorkspaceSource = readFileSync(new URL('../src/components/PatientWorkspace.tsx', import.meta.url), 'utf8');
+  const clinicalWorkspaceSource = readFileSync(new URL('../src/components/ClinicalWorkspace.tsx', import.meta.url), 'utf8');
+
+  assert.doesNotMatch(typesSource, /"patient_knowledge_graph"/, 'patient_knowledge_graph must be removed from types/index.ts');
+  assert.doesNotMatch(appSource, /page === "patient_knowledge_graph"/, 'App.tsx must not render duplicate patient_knowledge_graph page');
+  assert.match(patientWorkspaceSource, /canViewKnowledgeGraph=\{false\}/, 'Self-service PatientWorkspace must keep KG disabled');
+  assert.match(clinicalWorkspaceSource, /Evidence &amp; KG/, 'PatientRegistry must include quick Evidence & KG entry point');
+});
+
+test('ClinicalOntologyView Propose update shortcut seeds Change Proposals and reviewer approval triggers Neo4j graph refresh', async () => {
+  const originalFetch = globalThis.fetch;
+  let ontologyLoads = 0;
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/api/doctor/knowledge-graph')) {
+      ontologyLoads += 1;
+      return new Response(
+        JSON.stringify({
+          source: 'neo4j-aura',
+          scope: 'Type 2 Diabetes',
+          stats: { totalNodes: 1, totalEdges: 0, reviewedEdges: 0, candidateEdges: 0 },
+          nodes: [
+            {
+              id: 'concept-obesity',
+              name: 'Obesity',
+              category: 'Risk Factor',
+              description: 'Associated with insulin resistance.',
+              sourceRefs: ['[1]'],
+              scope: 'Type 2 Diabetes',
+              schemaVersion: 't2dm-medical-kg-v1',
+            },
+          ],
+          edges: [],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (u.endsWith('/api/doctor/knowledge-graph/proposals') && (!init.method || init.method === 'GET')) {
+      return new Response(
+        JSON.stringify({
+          canReview: true,
+          canCurate: false,
+          userId: 'reviewer-doc',
+          proposals: [
+            {
+              id: 'prop-99',
+              submitted_by: 'author-doc',
+              target_type: 'concept',
+              operation: 'update',
+              target_key: 'Obesity',
+              proposed_payload: { description: 'Refined description' },
+              change_reason: 'Clarify wording.',
+              status: 'submitted',
+              created_at: '2026-10-01T00:00:00Z',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (u.includes('/proposals/prop-99/review')) {
+      return new Response(
+        JSON.stringify({
+          proposal: { id: 'prop-99', status: 'approved', target_type: 'concept' },
+          published: true,
+          neo4jSynced: true,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+
+  try {
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(ClinicalOntologyView), {
+        createNodeMock: () => ({}),
+      });
+    });
+    assert.equal(ontologyLoads, 1);
+
+    const hasText = (btn, text) =>
+      btn.children.some((child) => typeof child === 'string' && child.includes(text));
+
+    const proposeBtn = tree.root.findAllByType('button').find((b) => hasText(b, 'Propose update'));
+    assert.ok(proposeBtn, 'Selected concept should offer Propose update shortcut');
+
+    await act(async () => {
+      proposeBtn.props.onClick();
+    });
+
+    const inputs = tree.root.findAllByType('input');
+    assert.ok(
+      inputs.some((input) => input.props.value === 'Obesity'),
+      'Change proposal form should pre-fill target concept name Obesity',
+    );
+
+    // Fill reviewer note and approve prop-99
+    const reviewTextarea = tree.root
+      .findAllByType('textarea')
+      .find((ta) => String(ta.props.placeholder || '').includes('evidence check'));
+    assert.ok(reviewTextarea, 'Reviewer decision note textarea should render');
+    act(() => {
+      reviewTextarea.props.onChange({ target: { value: 'Verified citation [1].' } });
+    });
+
+    const approveBtn = tree.root.findAllByType('button').find((b) => hasText(b, 'Approve & sync'));
+    assert.ok(approveBtn, 'Approve & sync button should render for reviewer');
+    await act(async () => {
+      await approveBtn.props.onClick();
+    });
+
+    assert.equal(ontologyLoads, 2, 'Approving and syncing a proposal should trigger ClinicalOntologyView graph refresh');
+    assert.ok(JSON.stringify(tree.toJSON()).includes('synced to Neo4j Aura'));
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Partial concept update proposal omits blank sourceRefs and skipped Aura sync never claims synchronization', async () => {
+  const originalFetch = globalThis.fetch;
+  const submittedBodies = [];
+  globalThis.fetch = async (url, init = {}) => {
+    const u = String(url);
+    if (u.endsWith('/api/doctor/knowledge-graph')) {
+      return new Response(
+        JSON.stringify({
+          source: 'neo4j-aura',
+          scope: 'Type 2 Diabetes',
+          stats: { totalNodes: 1, totalEdges: 0, reviewedEdges: 0, candidateEdges: 0 },
+          nodes: [
+            {
+              id: 'concept-obesity',
+              name: 'Obesity',
+              category: 'Risk Factor',
+              description: 'Associated with insulin resistance.',
+              sourceRefs: ['[1]', '[17]'],
+              scope: 'Type 2 Diabetes',
+              schemaVersion: 't2dm-medical-kg-v1',
+            },
+          ],
+          edges: [],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (u.endsWith('/api/doctor/knowledge-graph/proposals') && init.method === 'POST') {
+      const parsed = JSON.parse(init.body);
+      submittedBodies.push(parsed);
+      return new Response(
+        JSON.stringify({ proposal: { id: 'prop-100', status: 'submitted' }, published: false }),
+        { status: 201, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (u.endsWith('/api/doctor/knowledge-graph/proposals')) {
+      return new Response(
+        JSON.stringify({
+          canReview: true,
+          canCurate: false,
+          userId: 'reviewer-doc',
+          proposals: [
+            {
+              id: 'prop-skip',
+              submitted_by: 'author-doc',
+              target_type: 'concept',
+              operation: 'update',
+              target_key: 'Obesity',
+              proposed_payload: { description: 'Updated wording' },
+              change_reason: 'Clarify definition.',
+              status: submittedBodies.length === 0 ? 'submitted' : 'approved',
+              created_at: '2026-10-01T00:00:00Z',
+            },
+          ],
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    if (u.includes('/proposals/prop-skip/review')) {
+      return new Response(
+        JSON.stringify({
+          proposal: { id: 'prop-skip', status: 'approved', target_type: 'concept' },
+          published: false,
+          neo4jSynced: false,
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response('{}', { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+
+  try {
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(ClinicalOntologyView), {
+        createNodeMock: () => ({}),
+      });
+    });
+    const hasText = (btn, text) =>
+      btn.children.some((child) => typeof child === 'string' && child.includes(text));
+
+    const proposeBtn = tree.root.findAllByType('button').find((b) => hasText(b, 'Propose update'));
+    await act(async () => {
+      proposeBtn.props.onClick();
+    });
+
+    // Reviewer approves prop-skip while Neo4j Aura sync returns neo4jSynced: false
+    const reviewTextarea = tree.root
+      .findAllByType('textarea')
+      .find((ta) => String(ta.props.placeholder || '').includes('evidence check'));
+    act(() => {
+      reviewTextarea.props.onChange({ target: { value: 'Approved while Aura offline.' } });
+    });
+    const approveBtn = tree.root.findAllByType('button').find((b) => hasText(b, 'Approve & sync'));
+    await act(async () => {
+      await approveBtn.props.onClick();
+    });
+
+    // Submit partial concept update with description only and blank sourceRefs
+    const textareas = tree.root.findAllByType('textarea');
+    const descTextarea = textareas[0];
+    const reasonTextarea = textareas.find((ta) => String(ta.props.placeholder || '').includes('why this change is needed'));
+    act(() => {
+      descTextarea.props.onChange({ target: { value: 'Refined clinical definition.' } });
+      reasonTextarea.props.onChange({ target: { value: 'Improve precision.' } });
+    });
+    const form = tree.root.findByType('form');
+    await act(async () => {
+      await form.props.onSubmit({ preventDefault() {} });
+    });
+
+    assert.equal(submittedBodies.length, 1);
+    assert.equal(submittedBodies[0].targetType, 'concept');
+    assert.equal(submittedBodies[0].operation, 'update');
+    assert.equal(submittedBodies[0].targetKey, 'Obesity');
+    assert.deepEqual(
+      submittedBodies[0].proposedPayload,
+      { description: 'Refined clinical definition.' },
+      'Partial concept update must omit unset sourceRefs and scope so existing citations are preserved',
+    );
+    const fullRendered = JSON.stringify(tree.toJSON());
+    assert.doesNotMatch(
+      fullRendered,
+      /synchronized to Neo4j Aura/,
+      'Skipped/unavailable Neo4j sync must never render a synchronized-to-Aura badge',
+    );
+    assert.match(fullRendered, /Neo4j Aura sync pending or unavailable/);
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('PatientKnowledgeGraphPanel keeps MedicalConcept nodes in Ontology filter, excludes candidate edges from reviewed evidence, and rounds float metrics', async () => {
+  const unroundedPatient = {
+    ...mockPatient,
+    bmi: 27.53846,
+    timeInRangePct: 65.7142857,
+    cgmSummary: {
+      ...mockPatient.cgmSummary,
+      timeInRangePct: 65.7142857,
+    },
+  };
+  const summary = panelMod.buildPatientMetricsSummary(unroundedPatient, unroundedPatient.id);
+  const tirItem = summary.find((item) => item.label === 'Time in Range');
+  assert.equal(tirItem?.value, '65.7%', 'Time in Range float should round cleanly to 1 decimal place');
+
+  const noCgmSignals = panelMod.buildPatientGlycemicSignals({
+    ...mockPatient,
+    timeInRangePct: 0,
+    cgmSummary: undefined,
+    cgmReadings: [],
+  });
+  assert.equal(noCgmSignals.timeInRangePct, undefined, 'Patients without CGM readings must not emit fabricated TIR signals');
+
+  const neo4jPayload = {
+    patient_id: mockPatient.id,
+    elements: {
+      nodes: [
+        { data: { id: 'patient', label: 'Patient', kind: 'Patient', category: 'patient' } },
+        { data: { id: 'concept-t2dm', label: 'Type 2 Diabetes', kind: 'MedicalConcept', category: 'Disease', sourceRefs: ['[17]'] } },
+        { data: { id: 'concept-hba1c', label: 'HbA1c', kind: 'MedicalConcept', category: 'Health Indicator', sourceRefs: ['[20]'] } },
+        { data: { id: 'concept-diet', label: 'Dietary Intake', kind: 'MedicalConcept', category: 'Lifestyle', sourceRefs: ['[1]'] } },
+      ],
+      edges: [
+        {
+          data: {
+            id: 'rev-edge',
+            source: 'concept-hba1c',
+            target: 'concept-t2dm',
+            label: 'used for diagnosis of',
+            evidenceStatus: 'reviewed',
+            sourceRefs: ['[20]'],
+          },
+        },
+        {
+          data: {
+            id: 'cand-edge',
+            source: 'concept-diet',
+            target: 'concept-t2dm',
+            label: 'candidate association',
+            evidenceStatus: 'candidate_for_review',
+            sourceRefs: ['[1]'],
+          },
+        },
+      ],
+    },
+    stats: { matched_concept_count: 3 },
+  };
+
+  const merged = composeUnifiedPatientGraph(mockPatient, neo4jPayload, mockPatient.id);
+  for (const cid of ['concept-t2dm', 'concept-hba1c', 'concept-diet']) {
+    const node = merged.nodes.find((n) => n.id === cid);
+    assert.equal(node?.category, 'concept', `${cid} MedicalConcept should classify under Ontology Concepts`);
+  }
+
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(JSON.stringify(neo4jPayload), {
+      status: 200,
+      headers: { 'content-type': 'application/json' },
+    });
+  try {
+    let tree;
+    await act(async () => {
+      tree = create(
+        React.createElement(panelMod.PatientKnowledgeGraphPanel, {
+          patient: mockPatient,
+          patientId: mockPatient.id,
+        }),
+        { createNodeMock: () => ({}) },
+      );
+    });
+    const hasText = (btn, text) =>
+      btn.children.some((child) => typeof child === 'string' && child.includes(text));
+    const ontologyChip = tree.root.findAllByType('button').find((b) => hasText(b, 'Ontology Concepts'));
+    act(() => {
+      ontologyChip.props.onClick();
+    });
+    assert.ok(lastTapHandler, 'Cytoscape tap listener should be registered');
+    act(() => {
+      lastTapHandler({ target: { id: () => 'concept-t2dm' } });
+    });
+    const jsonAfterTap = JSON.stringify(tree.toJSON());
+    assert.match(
+      jsonAfterTap,
+      /HbA1c.*used for diagnosis of.*Type 2 Diabetes/,
+      'Reviewed ontology relationship should display source, predicate, and target labels',
+    );
+    assert.doesNotMatch(
+      jsonAfterTap,
+      /candidate association/,
+      'Unreviewed candidate_for_review edges (even with sourceRefs) must never appear under Reviewed ontology evidence',
+    );
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('ClinicalOntologyView selecting nodes or connected relationships preserves user zoom without calling cy.fit', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        source: 'neo4j-aura',
+        scope: 'Type 2 Diabetes',
+        stats: { totalNodes: 2, totalEdges: 1, reviewedEdges: 1, candidateEdges: 0 },
+        nodes: [
+          { id: 'concept-hba1c', name: 'HbA1c', category: 'Health Indicator', description: 'Glycated Hb', sourceRefs: ['[20]'], scope: 'Type 2 Diabetes', schemaVersion: 'v1' },
+          { id: 'concept-gc', name: 'Glycaemic Control', category: 'Clinical Concept', description: 'Control', sourceRefs: ['[20]'], scope: 'Type 2 Diabetes', schemaVersion: 'v1' },
+        ],
+        edges: [
+          {
+            id: 'e-hba1c-gc',
+            source: 'concept-hba1c',
+            target: 'concept-gc',
+            sourceName: 'HbA1c',
+            targetName: 'Glycaemic Control',
+            predicate: 'ASSESSES',
+            label: 'assesses',
+            sourceRefs: ['[20]'],
+            evidenceNote: 'Reviewed link.',
+            evidenceStatus: 'reviewed',
+            evidenceType: 'literature',
+            scope: 'Type 2 Diabetes',
+            schemaVersion: 'v1',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+
+  try {
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(ClinicalOntologyView), {
+        createNodeMock: () => ({}),
+      });
+    });
+    const fitCountBeforeSelection = cyFitCalls;
+    act(() => {
+      lastTapHandler({ target: { id: () => 'concept-gc' } });
+    });
+    assert.equal(cyFitCalls, fitCountBeforeSelection, 'Tapping a concept node must not reset zoom via cy.fit');
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
 });

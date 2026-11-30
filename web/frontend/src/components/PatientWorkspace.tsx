@@ -462,7 +462,7 @@ export function PatientWorkspace({
             recommendations={approvedSidebarRecommendations}
             recommendationMode="care_team"
             recommendationsUpdatedAt={recommendationsUpdatedAt}
-            canViewKnowledgeGraph={true}
+            canViewKnowledgeGraph={false}
             pendingReviewNotice={
               recommendations.length > 0 && approvedSidebarRecommendations.length === 0
                 ? "New suggestions from your latest glucose data have been sent to your doctor for review and will appear here once approved."

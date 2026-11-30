@@ -23,7 +23,7 @@ import {
 import type { Patient, CGMReading } from "../types";
 import { CLINICAL_TIMEZONE, formatClinicalTime } from "../lib/dateFormat";
 
-type ViewMode = "month" | "14d";
+type ViewMode = "day" | "week" | "month";
 
 interface DayBucket {
   isoDate: string;
@@ -61,6 +61,23 @@ function addDaysIso(isoDate: string, deltaDays: number): string {
   const [y, m, d] = isoDate.split("-").map(Number);
   const dt = new Date(Date.UTC(y, m - 1, d + deltaDays, 12, 0, 0));
   return dt.toISOString().slice(0, 10);
+}
+
+function getWeekStartIso(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d, 12, 0, 0));
+  const mondayOffset = (dt.getUTCDay() + 6) % 7;
+  return addDaysIso(isoDate, -mondayOffset);
+}
+
+function formatIsoShort(isoDate: string): string {
+  const [y, m, d] = isoDate.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).toLocaleDateString("en-MY", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "UTC",
+  });
 }
 
 function buildBucket(
@@ -144,37 +161,82 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
     return { grouped: map, earliestIso: minIso, latestIso: maxIso };
   }, [patient.cgmReadings, todayIso]);
 
-  const [viewMode, setViewMode] = useState<ViewMode>("month");
-  const [cursorMonth, setCursorMonth] = useState<string>(() => latestIso.slice(0, 7));
+  const [viewMode, setViewMode] = useState<ViewMode>("week");
+  const [cursorDate, setCursorDate] = useState<string>(() => latestIso);
   const [selectedDay, setSelectedDay] = useState<string | null>(null);
 
-  // Keep cursor synced if switching to a patient with a different latest month
+  // Keep cursor synced if switching to a patient with a different latest date
   React.useEffect(() => {
-    setCursorMonth(latestIso.slice(0, 7));
+    setCursorDate(latestIso);
     setSelectedDay(null);
   }, [patient.id, latestIso]);
+
+  const cursorMonth = cursorDate.slice(0, 7);
+
+  const shiftDate = (deltaDays: number) => {
+    setCursorDate((prev) => addDaysIso(prev, deltaDays));
+    setSelectedDay(null);
+  };
 
   const shiftMonth = (delta: number) => {
     const [y, m] = cursorMonth.split("-").map(Number);
     const dt = new Date(Date.UTC(y, m - 1 + delta, 1, 12, 0, 0));
-    setCursorMonth(dt.toISOString().slice(0, 7));
+    setCursorDate(dt.toISOString().slice(0, 10));
     setSelectedDay(null);
   };
 
-  const monthTitle = useMemo(() => {
+  const periodTitle = useMemo(() => {
+    if (viewMode === "day") {
+      const [y, m, d] = cursorDate.split("-").map(Number);
+      return new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).toLocaleDateString("en-MY", {
+        weekday: "short",
+        day: "numeric",
+        month: "short",
+        year: "numeric",
+        timeZone: "UTC",
+      });
+    }
+    if (viewMode === "week") {
+      const start = getWeekStartIso(cursorDate);
+      const end = addDaysIso(start, 6);
+      const [sy, sm, sd] = start.split("-").map(Number);
+      const [ey, em, ed] = end.split("-").map(Number);
+      const startLabel = new Date(Date.UTC(sy, sm - 1, sd, 12, 0, 0)).toLocaleDateString("en-MY", {
+        day: "numeric",
+        month: "short",
+        ...(sy !== ey ? { year: "numeric" } : {}),
+        timeZone: "UTC",
+      });
+      const endLabel = formatIsoShort(end);
+      return `${startLabel} – ${endLabel}`;
+    }
     const [y, m] = cursorMonth.split("-").map(Number);
     return new Date(Date.UTC(y, m - 1, 15, 12, 0, 0)).toLocaleDateString("en-MY", {
       month: "long",
       year: "numeric",
       timeZone: "UTC",
     });
-  }, [cursorMonth]);
+  }, [viewMode, cursorDate, cursorMonth]);
+
+  const isLatestPeriod =
+    viewMode === "day"
+      ? cursorDate === latestIso
+      : viewMode === "week"
+        ? getWeekStartIso(cursorDate) === getWeekStartIso(latestIso)
+        : cursorMonth === latestIso.slice(0, 7);
 
   const { visibleDays, leadingPad } = useMemo(() => {
-    if (viewMode === "14d") {
+    if (viewMode === "day") {
+      return {
+        visibleDays: [buildBucket(cursorDate, grouped.get(cursorDate) ?? [], todayIso)],
+        leadingPad: 0,
+      };
+    }
+    if (viewMode === "week") {
+      const weekStart = getWeekStartIso(cursorDate);
       const list: DayBucket[] = [];
-      for (let offset = 13; offset >= 0; offset--) {
-        const iso = addDaysIso(latestIso, -offset);
+      for (let offset = 0; offset < 7; offset++) {
+        const iso = addDaysIso(weekStart, offset);
         list.push(buildBucket(iso, grouped.get(iso) ?? [], todayIso));
       }
       return { visibleDays: list, leadingPad: 0 };
@@ -193,7 +255,7 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
       list.push(buildBucket(iso, grouped.get(iso) ?? [], todayIso));
     }
     return { visibleDays: list, leadingPad: mondayOffset };
-  }, [viewMode, cursorMonth, latestIso, grouped, todayIso]);
+  }, [viewMode, cursorDate, cursorMonth, grouped, todayIso]);
 
   // Summary metrics for the active window
   const summary = useMemo(() => {
@@ -232,11 +294,12 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
     };
   }, [visibleDays, grouped, latestIso]);
 
-  const activeBucket = visibleDays.find((d) => d.isoDate === selectedDay) ?? null;
+  const inspectedDay = viewMode === "day" ? cursorDate : selectedDay;
+  const activeBucket = visibleDays.find((d) => d.isoDate === inspectedDay) ?? null;
 
   const selectedDayDetails = useMemo(() => {
-    if (!selectedDay) return { points: [], events: [] };
-    const raw = [...(grouped.get(selectedDay) ?? [])].sort(
+    if (!inspectedDay) return { points: [], events: [] };
+    const raw = [...(grouped.get(inspectedDay) ?? [])].sort(
       (a, b) => (a.timestamp || Date.parse(a.date) || 0) - (b.timestamp || Date.parse(b.date) || 0),
     );
     const points = raw.map((r) => {
@@ -268,7 +331,7 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
       }
     });
     return { points, events };
-  }, [selectedDay, grouped]);
+  }, [inspectedDay, grouped]);
 
   return (
     <section className="rounded-2xl border border-clinical-border bg-clinical-surface p-5 shadow-clinical-card space-y-4">
@@ -291,65 +354,77 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
         <div className="flex flex-wrap items-center gap-2">
           {/* View Mode Toggle */}
           <div className="inline-flex rounded-xl border border-clinical-border bg-clinical-ground p-1 text-xs">
-            <button
-              type="button"
-              onClick={() => setViewMode("month")}
-              aria-pressed={viewMode === "month"}
-              className={`rounded-lg px-3 py-1.5 font-semibold transition ${
-                viewMode === "month"
-                  ? "bg-white text-clinical-primary shadow-sm"
-                  : "text-clinical-secondary hover:text-clinical-ink"
-              }`}
-            >
-              Month view
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode("14d")}
-              aria-pressed={viewMode === "14d"}
-              className={`rounded-lg px-3 py-1.5 font-semibold transition ${
-                viewMode === "14d"
-                  ? "bg-white text-clinical-primary shadow-sm"
-                  : "text-clinical-secondary hover:text-clinical-ink"
-              }`}
-            >
-              14-day strip
-            </button>
+            {(
+              [
+                ["day", "Day"],
+                ["week", "Week"],
+                ["month", "Month"],
+              ] as const
+            ).map(([mode, label]) => (
+              <button
+                key={mode}
+                type="button"
+                onClick={() => {
+                  setViewMode(mode);
+                  if (mode === "day" && selectedDay) {
+                    setCursorDate(selectedDay);
+                  }
+                  setSelectedDay(null);
+                }}
+                aria-pressed={viewMode === mode}
+                className={`rounded-lg px-3 py-1.5 font-semibold transition ${
+                  viewMode === mode
+                    ? "bg-white text-clinical-primary shadow-sm"
+                    : "text-clinical-secondary hover:text-clinical-ink"
+                }`}
+              >
+                {label}
+              </button>
+            ))}
           </div>
 
-          {/* Month Navigation */}
-          {viewMode === "month" && (
-            <div className="inline-flex items-center gap-1 rounded-xl border border-clinical-border bg-white px-2 py-1 text-xs">
+          {/* Period Navigation */}
+          <div className="inline-flex items-center gap-1 rounded-xl border border-clinical-border bg-white px-2 py-1 text-xs">
+            <button
+              type="button"
+              onClick={() =>
+                viewMode === "month"
+                  ? shiftMonth(-1)
+                  : shiftDate(viewMode === "week" ? -7 : -1)
+              }
+              aria-label={`Previous ${viewMode}`}
+              className="rounded-lg p-1 text-clinical-secondary hover:bg-clinical-subtleBg"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
+            <span className="min-w-28 text-center font-bold text-clinical-ink">
+              {periodTitle}
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                viewMode === "month"
+                  ? shiftMonth(1)
+                  : shiftDate(viewMode === "week" ? 7 : 1)
+              }
+              aria-label={`Next ${viewMode}`}
+              className="rounded-lg p-1 text-clinical-secondary hover:bg-clinical-subtleBg"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
+            {!isLatestPeriod && (
               <button
                 type="button"
-                onClick={() => shiftMonth(-1)}
-                aria-label="Previous month"
-                className="rounded-lg p-1 text-clinical-secondary hover:bg-clinical-subtleBg"
+                onClick={() => {
+                  setCursorDate(latestIso);
+                  setSelectedDay(null);
+                }}
+                className="ml-1 rounded-lg bg-clinical-primarySubtle px-2 py-1 text-xs font-semibold text-clinical-primary"
               >
-                <ChevronLeft className="h-4 w-4" />
+                Latest
               </button>
-              <span className="min-w-28 text-center font-bold text-clinical-ink">
-                {monthTitle}
-              </span>
-              <button
-                type="button"
-                onClick={() => shiftMonth(1)}
-                aria-label="Next month"
-                className="rounded-lg p-1 text-clinical-secondary hover:bg-clinical-subtleBg"
-              >
-                <ChevronRight className="h-4 w-4" />
-              </button>
-              {cursorMonth !== latestIso.slice(0, 7) && (
-                <button
-                  type="button"
-                  onClick={() => setCursorMonth(latestIso.slice(0, 7))}
-                  className="ml-1 rounded-lg bg-clinical-primarySubtle px-2 py-1 text-xs font-semibold text-clinical-primary"
-                >
-                  Latest
-                </button>
-              )}
-            </div>
-          )}
+            )}
+          </div>
         </div>
       </div>
 
@@ -406,9 +481,11 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
             No glucose data
           </span>
         </div>
-        <span className="text-xs text-clinical-muted">
-          Click any day to inspect readings, TIR %, meals, and insulin logs
-        </span>
+        {viewMode !== "day" && (
+          <span className="text-xs text-clinical-muted">
+            Click any day to inspect readings, TIR %, meals, and insulin logs
+          </span>
+        )}
       </div>
 
       {/* Calendar Grid */}
@@ -502,18 +579,21 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
             })}
           </div>
         </div>
-      ) : (
+      ) : viewMode === "week" ? (
         <div className="grid grid-cols-2 gap-2 sm:grid-cols-7">
           {visibleDays.map((day) => {
             const isSelected = selectedDay === day.isoDate;
+            const isLatest = day.isoDate === latestIso;
             const style =
-              day.status === "missing"
-                ? "border-dashed border-slate-300 bg-slate-50 text-slate-500 hover:border-slate-400"
-                : day.status === "low"
-                  ? "border-rose-200 bg-rose-50 text-rose-900 hover:border-rose-400"
-                  : day.status === "high"
-                    ? "border-amber-200 bg-amber-50 text-amber-950 hover:border-amber-400"
-                    : "border-emerald-200 bg-emerald-50 text-emerald-950 hover:border-emerald-400";
+              day.status === "upcoming"
+                ? "border-clinical-borderSubtle bg-clinical-ground/50 text-clinical-faint"
+                : day.status === "missing"
+                  ? "border-dashed border-slate-300 bg-slate-50 text-slate-500 hover:border-slate-400"
+                  : day.status === "low"
+                    ? "border-rose-200 bg-rose-50 text-rose-900 hover:border-rose-400"
+                    : day.status === "high"
+                      ? "border-amber-200 bg-amber-50 text-amber-950 hover:border-amber-400"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-950 hover:border-emerald-400";
             return (
               <button
                 key={day.isoDate}
@@ -524,9 +604,16 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
                   isSelected ? "ring-2 ring-clinical-primary ring-offset-1" : ""
                 }`}
               >
-                <div className="flex items-center justify-between text-xs">
+                <div className="flex items-center justify-between gap-1 text-xs">
                   <span className="font-semibold">{day.weekday}</span>
-                  <span>{day.dayLabel} {day.monthShort}</span>
+                  <div className="flex items-center gap-1">
+                    {isLatest && (
+                      <span className="rounded-full bg-clinical-primary px-1.5 py-0.5 text-[10px] font-semibold text-white leading-none">
+                        Latest
+                      </span>
+                    )}
+                    <span>{day.dayLabel} {day.monthShort}</span>
+                  </div>
                 </div>
                 {day.count > 0 ? (
                   <div className="mt-2 space-y-1.5">
@@ -537,15 +624,33 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
                       <div className="bg-emerald-500" style={{ width: `${day.tirPct ?? 0}%` }} />
                       <div className="bg-amber-500" style={{ width: `${day.tarPct ?? 0}%` }} />
                     </div>
+                    {(day.mealCount > 0 || day.insulinCount > 0) && (
+                      <div className="flex items-center gap-2 text-xs opacity-75">
+                        {day.mealCount > 0 && (
+                          <span className="inline-flex items-center gap-0.5">
+                            <Utensils className="h-3 w-3" />
+                            {day.mealCount}
+                          </span>
+                        )}
+                        {day.insulinCount > 0 && (
+                          <span className="inline-flex items-center gap-0.5">
+                            <Syringe className="h-3 w-3" />
+                            {day.insulinCount}
+                          </span>
+                        )}
+                      </div>
+                    )}
                   </div>
                 ) : (
-                  <div className="mt-3 text-xs opacity-75">No glucose data</div>
+                  <div className="mt-3 text-xs opacity-75">
+                    {day.status === "upcoming" ? "—" : "No glucose data"}
+                  </div>
                 )}
               </button>
             );
           })}
         </div>
-      )}
+      ) : null}
 
       {/* Selected Day Inspector: Line Graph + Meals & Insulin Timeline */}
       {activeBucket && (
@@ -582,13 +687,15 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
                 )}
               </div>
             </div>
-            <button
-              type="button"
-              onClick={() => setSelectedDay(null)}
-              className="rounded-lg border border-clinical-border bg-white px-2.5 py-1 text-xs font-semibold text-clinical-primary hover:bg-clinical-subtleBg"
-            >
-              Close
-            </button>
+            {viewMode !== "day" && (
+              <button
+                type="button"
+                onClick={() => setSelectedDay(null)}
+                className="rounded-lg border border-clinical-border bg-white px-2.5 py-1 text-xs font-semibold text-clinical-primary hover:bg-clinical-subtleBg"
+              >
+                Close
+              </button>
+            )}
           </div>
 
           {activeBucket.count > 0 && (

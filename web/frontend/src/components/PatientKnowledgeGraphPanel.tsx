@@ -87,6 +87,7 @@ export interface PatientAnalysisResponse {
 interface PatientKnowledgeGraphPanelProps {
   patient: Patient | null;
   patientId?: string;
+  viewerRole?: "doctor" | "patient";
   isExtended?: boolean;
   onToggleExtend?: () => void;
   onDraftRecommendation?: (draft: RecommendationDraftFromEvidence) => void;
@@ -424,7 +425,7 @@ async function fetchDoctorKgEndpoint<T>(
   if (!client) throw new Error("Supabase authentication is not configured.");
   const { data, error } = await client.auth.getSession();
   if (error) throw new Error(error.message);
-  if (!data.session) throw new Error("Sign in as an authorised Doctor to load Neo4j evidence.");
+  if (!data.session) throw new Error("Sign in to load Neo4j clinical evidence.");
   const response = await fetch(`${getKnowledgeGraphApiUrl()}${path}`, {
     method,
     signal,
@@ -446,6 +447,7 @@ async function fetchDoctorKgEndpoint<T>(
 export function PatientKnowledgeGraphPanel({
   patient,
   patientId,
+  viewerRole = "doctor",
   isExtended = false,
   onToggleExtend,
   onDraftRecommendation,
@@ -474,9 +476,13 @@ export function PatientKnowledgeGraphPanel({
 
     const controller = new AbortController();
     let active = true;
+    const kgPath =
+      viewerRole === "patient"
+        ? `/api/patients/${encodeURIComponent(effectivePatientId)}/knowledge-graph`
+        : `/api/doctor/patients/${encodeURIComponent(effectivePatientId)}/knowledge-graph`;
     setGraphLoading(true);
     void fetchDoctorKgEndpoint<Neo4jPatientGraphPayload>(
-      `/api/doctor/patients/${encodeURIComponent(effectivePatientId)}/knowledge-graph`,
+      kgPath,
       "GET",
       undefined,
       controller.signal,
@@ -499,7 +505,7 @@ export function PatientKnowledgeGraphPanel({
       active = false;
       controller.abort();
     };
-  }, [effectivePatientId, patient?.id, refreshSeq]);
+  }, [effectivePatientId, patient?.id, refreshSeq, viewerRole]);
 
   const metricsSummary = useMemo(
     () => buildPatientMetricsSummary(patient, effectivePatientId),
@@ -744,7 +750,9 @@ export function PatientKnowledgeGraphPanel({
     <div className="mt-4 space-y-3.5" data-testid="patient-kg-panel">
       <div className="flex items-center justify-between gap-2">
         <div className="min-w-0">
-          <span className="text-xs font-bold text-slate-900">Patient Evidence &amp; KG</span>
+          <span className="text-xs font-bold text-slate-900">
+            {viewerRole === "patient" ? "My Health Knowledge Graph" : "Patient Evidence & KG"}
+          </span>
           <p className="text-xs text-slate-500 truncate">
             {graphLoading
               ? "Syncing Neo4j Aura concepts…"
@@ -925,7 +933,8 @@ export function PatientKnowledgeGraphPanel({
         </div>
       )}
 
-      {/* Upgraded Graph Analysis + Recommendation Bridge */}
+      {/* Upgraded Graph Analysis + Recommendation Bridge (Doctor-only) */}
+      {viewerRole !== "patient" && (
       <section className="rounded-2xl border border-indigo-200/90 bg-indigo-50/50 p-3.5 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-start gap-2 min-w-0">
@@ -1016,6 +1025,7 @@ export function PatientKnowledgeGraphPanel({
           </div>
         )}
       </section>
+      )}
 
       {/* Legend */}
       <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-xs text-slate-500">

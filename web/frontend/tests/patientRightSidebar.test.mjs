@@ -438,7 +438,72 @@ test('ClinicalOntologyView exposes 3 global ontology tabs without patient select
   assert.doesNotMatch(html, /Edit graph|Save concept to Neo4j/, 'Unguarded direct Edit graph must be removed');
 });
 
-test('Route and role boundaries keep Neo4j Patient Evidence & KG Doctor-only and remove patient_knowledge_graph route', () => {
+test('Patient read-only Knowledge Graph tab shows graph without Graph Analysis and fetches patient endpoint', async () => {
+  const html = renderToStaticMarkup(
+    React.createElement(PatientRightSidebar, {
+      patient: mockPatient,
+      patientId: mockPatient.id,
+      recommendations: mockRecommendations,
+      canViewKnowledgeGraph: true,
+      viewerRole: 'patient',
+      isOpen: true,
+      defaultTab: 'knowledge_graph',
+    }),
+  );
+
+  assert.ok(html.includes('Knowledge Graph'), 'Patient should see Knowledge Graph tab');
+  assert.ok(html.includes('My Knowledge Graph'), 'Should show patient KG sidebar heading');
+  assert.ok(html.includes('My Health Knowledge Graph'), 'Should show patient KG panel heading');
+  assert.ok(html.includes('Interactive patient knowledge graph'), 'Should have Cytoscape canvas aria-label');
+  assert.ok(html.includes('Biomarkers'), 'Should show Biomarkers category filter');
+  assert.ok(html.includes('Ontology Concepts'), 'Should show Ontology Concepts filter');
+  assert.doesNotMatch(html, /Graph Analysis/, 'Graph Analysis must stay Doctor-only');
+  assert.doesNotMatch(html, /Draft Recommendation from Evidence/, 'Recommendation drafting must stay Doctor-only');
+
+  const originalFetch = globalThis.fetch;
+  const requestedUrls = [];
+  globalThis.fetch = async (url) => {
+    requestedUrls.push(String(url));
+    return new Response(
+      JSON.stringify({
+        patient_id: mockPatient.id,
+        elements: { nodes: [{ data: { id: 'patient', label: 'Patient', kind: 'Patient' } }], edges: [] },
+        stats: { matched_concept_count: 1 },
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  try {
+    let tree;
+    await act(async () => {
+      tree = create(
+        React.createElement(PatientRightSidebar, {
+          patient: mockPatient,
+          patientId: mockPatient.id,
+          recommendations: mockRecommendations,
+          canViewKnowledgeGraph: true,
+          viewerRole: 'patient',
+          isOpen: true,
+          defaultTab: 'knowledge_graph',
+        }),
+      );
+    });
+    assert.ok(tree, 'Expected sidebar tree to mount');
+    assert.ok(
+      requestedUrls.some((u) => u.endsWith(`/api/patients/${encodeURIComponent(mockPatient.id)}/knowledge-graph`)),
+      `Expected fetch to patient-scoped KG endpoint, got: ${requestedUrls.join(', ')}`,
+    );
+    assert.ok(
+      requestedUrls.every((u) => !u.includes('/api/doctor/patients/')),
+      `Patient mode must never call doctor KG endpoint, got: ${requestedUrls.join(', ')}`,
+    );
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('Route and role boundaries enable read-only patient KG in PatientWorkspace, keep Clinical Ontology Doctor-only, and remove patient_knowledge_graph route', () => {
   const typesSource = readFileSync(new URL('../src/types/index.ts', import.meta.url), 'utf8');
   const appSource = readFileSync(new URL('../src/App.tsx', import.meta.url), 'utf8');
   const patientWorkspaceSource = readFileSync(new URL('../src/components/PatientWorkspace.tsx', import.meta.url), 'utf8');
@@ -446,7 +511,9 @@ test('Route and role boundaries keep Neo4j Patient Evidence & KG Doctor-only and
 
   assert.doesNotMatch(typesSource, /"patient_knowledge_graph"/, 'patient_knowledge_graph must be removed from types/index.ts');
   assert.doesNotMatch(appSource, /page === "patient_knowledge_graph"/, 'App.tsx must not render duplicate patient_knowledge_graph page');
-  assert.match(patientWorkspaceSource, /canViewKnowledgeGraph=\{false\}/, 'Self-service PatientWorkspace must keep KG disabled');
+  assert.match(patientWorkspaceSource, /canViewKnowledgeGraph=\{true\}/, 'PatientWorkspace must enable read-only right-sidebar KG');
+  assert.match(patientWorkspaceSource, /viewerRole="patient"/, 'PatientWorkspace must pass viewerRole="patient"');
+  assert.doesNotMatch(patientWorkspaceSource, /onDraftRecommendation/, 'PatientWorkspace must not allow drafting recommendations');
   assert.match(clinicalWorkspaceSource, /Evidence &amp; KG/, 'PatientRegistry must include quick Evidence & KG entry point');
 });
 

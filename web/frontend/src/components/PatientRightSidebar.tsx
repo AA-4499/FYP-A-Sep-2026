@@ -33,6 +33,7 @@ interface PatientRightSidebarProps {
   recommendationMode?: "care_team" | "personalized";
   recommendationsUpdatedAt?: string;
   canViewKnowledgeGraph?: boolean;
+  viewerRole?: "doctor" | "patient";
   onNavigate?: (module: NavigationModule) => void;
   isOpen?: boolean;
   onClose?: () => void;
@@ -57,6 +58,7 @@ export function PatientRightSidebar({
   recommendationMode = "care_team",
   recommendationsUpdatedAt,
   canViewKnowledgeGraph = false,
+  viewerRole = "doctor",
   isOpen = true,
   onClose,
   defaultTab = "recommendations",
@@ -155,7 +157,11 @@ export function PatientRightSidebar({
             </span>
             <div className="min-w-0">
               <h2 className="text-sm font-bold text-slate-900 truncate">
-                {!canViewKnowledgeGraph
+                {viewerRole === "patient"
+                  ? activeTab === "knowledge_graph"
+                    ? "My Knowledge Graph"
+                    : "My Recommendations"
+                  : !canViewKnowledgeGraph
                   ? "My Recommendations"
                   : activeTab === "knowledge_graph"
                   ? "Patient Evidence & Knowledge Graph"
@@ -164,7 +170,13 @@ export function PatientRightSidebar({
                   : "Patient Recommendations"}
               </h2>
               <p className="text-xs font-medium text-slate-500 truncate">
-                {!canViewKnowledgeGraph
+                {viewerRole === "patient"
+                  ? activeTab === "knowledge_graph"
+                    ? "Your health profile & reviewed clinical concepts"
+                    : recommendationMode === "personalized"
+                    ? "Live health-data suggestions"
+                    : "Doctor-Approved Guidance"
+                  : !canViewKnowledgeGraph
                   ? recommendationMode === "personalized"
                     ? "Live health-data suggestions"
                     : "Doctor-Approved Guidance"
@@ -440,15 +452,20 @@ export function PatientRightSidebar({
         )}
 
         {/* ============================================================== */}
-        {/* TAB 2: UNIFIED PATIENT EVIDENCE & KG (DOCTOR-ONLY) */}
+        {/* TAB 2: UNIFIED PATIENT EVIDENCE & KG (DOCTOR OR READ-ONLY PATIENT) */}
         {/* ============================================================== */}
         {activeTab === "knowledge_graph" && canViewKnowledgeGraph && (
           <PatientKnowledgeGraphPanel
             patient={patient}
             patientId={patientId}
+            viewerRole={viewerRole}
             isExtended={isExtended}
             onToggleExtend={() => setIsExtended((prev) => !prev)}
-            onDraftRecommendation={handleDraftFromEvidence}
+            onDraftRecommendation={
+              viewerRole === "doctor" && onDraftRecommendation
+                ? handleDraftFromEvidence
+                : undefined
+            }
           />
         )}
       </div>

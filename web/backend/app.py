@@ -121,7 +121,7 @@ def authorize_api_request():
     return None
 
 if CORS is not None:
-    allowed_origins = [o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",") if o.strip()]
+    allowed_origins = [o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "https://frontend-ecru-nine-89.vercel.app,http://localhost:3000,http://localhost:5173").split(",") if o.strip()]
     CORS(app, resources={r"/api/*": {"origins": allowed_origins}})
 
 BASE_DIR = Path(__file__).resolve().parent

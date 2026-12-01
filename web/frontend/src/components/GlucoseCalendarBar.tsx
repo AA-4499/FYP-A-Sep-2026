@@ -141,7 +141,7 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
     const map = new Map<string, CGMReading[]>();
     let minIso = todayIso;
     let maxIso = todayIso;
-    const readings = (patient.cgmReadings || []).filter((r) => Number.isFinite(r.cgm));
+    const readings = (patient.cgmReadings || []).filter((r) => Number.isFinite(r.cgm) && r.cgm > 0);
     if (readings.length > 0) {
       minIso = "9999-12-31";
       maxIso = "0000-01-01";
@@ -299,25 +299,48 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
 
   const selectedDayDetails = useMemo(() => {
     if (!inspectedDay) return { points: [], events: [] };
-    const raw = [...(grouped.get(inspectedDay) ?? [])].sort(
-      (a, b) => (a.timestamp || Date.parse(a.date) || 0) - (b.timestamp || Date.parse(b.date) || 0),
-    );
-    const points = raw.map((r) => {
+    const raw = [...(grouped.get(inspectedDay) ?? [])]
+      .filter((r) => Number.isFinite(r.timestamp || Date.parse(r.date)))
+      .sort(
+        (a, b) => (a.timestamp || Date.parse(a.date)) - (b.timestamp || Date.parse(b.date)),
+      );
+    const points: Array<{
+      timestamp: number;
+      timeShort: string;
+      timeLabel: string;
+      cgm: number | null;
+      diet: string;
+      insulin: string;
+    }> = [];
+    raw.forEach((r, index) => {
       const ts = r.timestamp || Date.parse(r.date);
-      const timeShort = Number.isFinite(ts)
-        ? new Date(ts).toLocaleTimeString("en-GB", {
-            hour: "2-digit",
-            minute: "2-digit",
-            timeZone: CLINICAL_TIMEZONE,
-          })
-        : "";
-      return {
+      if (index > 0) {
+        const prevTs = raw[index - 1].timestamp || Date.parse(raw[index - 1].date);
+        if (ts - prevTs > 30 * 60 * 1000) {
+          points.push({
+            timestamp: ts - 1,
+            timeShort: "",
+            timeLabel: "",
+            cgm: null,
+            diet: "",
+            insulin: "",
+          });
+        }
+      }
+      const timeShort = new Date(ts).toLocaleTimeString("en-GB", {
+        hour: "2-digit",
+        minute: "2-digit",
+        hour12: false,
+        timeZone: CLINICAL_TIMEZONE,
+      });
+      points.push({
+        timestamp: ts,
         timeShort,
         timeLabel: formatClinicalTime(ts),
         cgm: Number(r.cgm.toFixed(1)),
         diet: r.diet?.trim() || "",
         insulin: r.insulin?.trim() || "",
-      };
+      });
     });
     const events: { id: string; time: string; kind: "meal" | "insulin"; text: string }[] = [];
     raw.forEach((r, idx) => {
@@ -709,24 +732,47 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
                 <div className="h-56 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart data={selectedDayDetails.points} margin={{ top: 8, right: 12, left: -12, bottom: 0 }}>
-                      <CartesianGrid strokeDasharray="3 3" stroke="#e2e8f0" />
-                      <ReferenceArea y1={70} y2={180} fill="#10b981" fillOpacity={0.08} />
-                      <ReferenceLine y={180} stroke="#d97706" strokeDasharray="4 4" />
-                      <ReferenceLine y={70} stroke="#e11d48" strokeDasharray="4 4" />
-                      <XAxis dataKey="timeShort" tick={{ fontSize: 11, fill: "#64748b" }} minTickGap={24} />
-                      <YAxis domain={[40, "auto"]} tick={{ fontSize: 11, fill: "#64748b" }} />
+                      <CartesianGrid vertical={false} stroke="#f1f5f9" />
+                      <ReferenceArea y1={70} y2={180} fill="#ccfbf1" fillOpacity={0.55} />
+                      <ReferenceLine y={70} stroke="#14b8a6" strokeDasharray="4 4" />
+                      <ReferenceLine y={180} stroke="#14b8a6" strokeDasharray="4 4" />
+                      <XAxis
+                        dataKey="timestamp"
+                        type="number"
+                        domain={["dataMin", "dataMax"]}
+                        tickCount={4}
+                        minTickGap={32}
+                        tick={{ fontSize: 11, fill: "#64748b" }}
+                        axisLine={false}
+                        tickLine={false}
+                        tickFormatter={(timestamp) =>
+                          new Intl.DateTimeFormat("en-GB", {
+                            timeZone: CLINICAL_TIMEZONE,
+                            hour: "2-digit",
+                            minute: "2-digit",
+                            hour12: false,
+                          }).format(Number(timestamp))
+                        }
+                      />
+                      <YAxis
+                        domain={[0, (maximum: number) => Math.max(250, Math.ceil(maximum / 50) * 50)]}
+                        tick={{ fontSize: 11, fill: "#64748b" }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
                       <Tooltip
                         content={({ active, payload }) => {
                           if (!active || !payload?.length) return null;
                           const pt = payload[0].payload as {
                             timeLabel: string;
-                            cgm: number;
+                            cgm: number | null;
                             diet: string;
                             insulin: string;
                           };
+                          if (pt.cgm === null || pt.cgm === undefined) return null;
                           return (
                             <div className="rounded-xl border border-clinical-border bg-white p-2.5 text-xs shadow-md space-y-1">
-                              <div className="font-bold text-clinical-ink">{pt.timeLabel} · {pt.cgm} mg/dL</div>
+                              <div className="font-bold text-clinical-ink">{pt.timeLabel} MYT · {pt.cgm} mg/dL</div>
                               {pt.diet && <div className="text-teal-700">Meal: {pt.diet}</div>}
                               {pt.insulin && <div className="text-blue-700">Insulin: {pt.insulin}</div>}
                             </div>
@@ -734,12 +780,14 @@ export function GlucoseCalendarBar({ patient }: { patient: Patient }) {
                         }}
                       />
                       <Line
-                        type="monotone"
+                        type="linear"
                         dataKey="cgm"
                         stroke="#0f766e"
-                        strokeWidth={2.2}
-                        dot={false}
+                        strokeWidth={2.5}
+                        dot={selectedDayDetails.points.length === 1 ? { r: 4 } : false}
                         activeDot={{ r: 4 }}
+                        connectNulls={false}
+                        isAnimationActive={false}
                       />
                     </LineChart>
                   </ResponsiveContainer>

@@ -122,3 +122,30 @@ test('Doctor sidebar has no Digital twin entry, including authorized accounts an
   for (const label of ['Overview', 'Patient management', 'Reports']) assert.ok(doctor.includes(label), label);
   assert.doesNotMatch(doctor, /My profile|Settings/);
 });
+
+test('DashboardView Last recorded day aligns to latest MYT calendar day instead of rolling 24h UTC window', async () => {
+  const { DashboardView } = await componentModule('DashboardView');
+  const patient = {
+    hba1c: 7.2,
+    fastingGlucose: 6.4,
+    bmi: 24.5,
+    currentRiskPct: NaN,
+    timeInRangePct: 100,
+    hasContinuousCGM: true,
+    cgmSummary: undefined,
+    keyFactors: [],
+    recordedFields: {},
+    cgmReadings: [
+      { cgm: 210, date: '2026-11-28 18:00:00+08:00', timestamp: Date.parse('2026-11-28T18:00:00+08:00') },
+      { cgm: 100, date: '2026-11-29 00:24:00+08:00', timestamp: Date.parse('2026-11-29T00:24:00+08:00') },
+      { cgm: 110, date: '2026-11-29 12:24:00+08:00', timestamp: Date.parse('2026-11-29T12:24:00+08:00') },
+    ],
+  };
+  const html = renderToStaticMarkup(React.createElement(DashboardView, { patient, selfService: true, onNavigate() {} }));
+  assert.ok(html.includes('29 Nov 2026'), 'Expected single MYT latest calendar date 29 Nov 2026');
+  assert.doesNotMatch(html, /28 Nov 2026/, 'Must not include prior MYT calendar day in Last recorded day');
+  assert.ok(html.includes('2 readings / last recorded day'), 'Expected count for latest MYT calendar day only');
+  assert.ok(html.includes('100 %'), 'Expected 100% TIR on 29 Nov MYT');
+  assert.ok(html.includes('MYT'), 'Expected MYT labels');
+  assert.doesNotMatch(html, /\bUTC\b/, 'Must not show UTC labels in DashboardView');
+});

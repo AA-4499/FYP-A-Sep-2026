@@ -21,7 +21,32 @@ type Proposal = {
   created_at: string;
 };
 
-type ProposalsResponse = { proposals: Proposal[]; canReview: boolean; userId: string };
+type ProposalsResponse = { proposals: Proposal[]; canReview: boolean; canCurate?: boolean; userId: string };
+type ReviewResponse = { proposal: Proposal; published?: boolean; neo4jSynced?: boolean };
+
+export interface KnowledgeGraphChangesViewProps {
+  initialConceptName?: string;
+  onClearInitialConcept?: () => void;
+  onGraphSynced?: () => void;
+}
+
+const ALLOWED_PREDICATES = [
+  "ASSOCIATED_WITH",
+  "RISK_FACTOR_FOR",
+  "CONTRIBUTES_TO",
+  "ASSESSES",
+  "MONITORS",
+  "MEASURES",
+  "REGULATES",
+  "USED_FOR_DIAGNOSIS_OF",
+  "USED_IN_TREATMENT_OF",
+  "INFORMS_MANAGEMENT_OF",
+  "SUPPORTS_ASSESSMENT_OF",
+  "SUPPORTS_CALCULATION_OF",
+  "USED_TO_ASSESS",
+  "ALTERNATIVE_MARKER_FOR",
+  "IS_A",
+] as const;
 
 const inputClass = "mt-1.5 w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-800 outline-none focus:border-teal-500";
 const labelClass = "block text-xs font-semibold text-slate-600";
@@ -65,7 +90,11 @@ function statusStyle(status: string): string {
   return "border-slate-200 bg-slate-50 text-slate-700";
 }
 
-export function KnowledgeGraphChangesView() {
+export function KnowledgeGraphChangesView({
+  initialConceptName,
+  onClearInitialConcept,
+  onGraphSynced,
+}: KnowledgeGraphChangesViewProps = {}) {
   const [targetType, setTargetType] = useState<TargetType>("relationship");
   const [operation, setOperation] = useState<Operation>("create");
   const [targetKey, setTargetKey] = useState("");
@@ -74,6 +103,8 @@ export function KnowledgeGraphChangesView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [noticeTone, setNoticeTone] = useState<"success" | "warn">("success");
+  const [syncStateByProposal, setSyncStateByProposal] = useState<Record<string, "synced" | "skipped">>({});
   const [canReview, setCanReview] = useState(false);
   const [currentUserId, setCurrentUserId] = useState("");
   const [proposals, setProposals] = useState<Proposal[]>([]);
@@ -82,6 +113,15 @@ export function KnowledgeGraphChangesView() {
   const [concept, setConcept] = useState({ name: "", category: "", description: "", sourceRefs: "", scope: "Type 2 Diabetes" });
   const [relationship, setRelationship] = useState({ from: "", predicate: "ASSOCIATED_WITH", to: "", sourceRefs: "", evidenceNote: "", evidenceType: "literature" });
   const [source, setSource] = useState({ ref: "", authors: "", title: "", publication: "", year: "", doi: "", url: "", kind: "research article", note: "" });
+
+  useEffect(() => {
+    if (!initialConceptName) return;
+    setTargetType("concept");
+    setOperation("update");
+    setTargetKey(initialConceptName);
+    setConcept({ name: "", category: "", description: "", sourceRefs: "", scope: "" });
+    onClearInitialConcept?.();
+  }, [initialConceptName, onClearInitialConcept]);
 
   async function loadProposals() {
     setLoading(true);
@@ -104,12 +144,13 @@ export function KnowledgeGraphChangesView() {
   const proposedPayload = useMemo(() => {
     if (operation === "retire") return {};
     if (targetType === "concept") {
+      const parsedRefs = refsFromText(concept.sourceRefs);
       return cleanFields({
         name: concept.name.trim(),
         category: concept.category.trim(),
         description: concept.description.trim(),
-        sourceRefs: refsFromText(concept.sourceRefs),
-        scope: concept.scope.trim(),
+        sourceRefs: parsedRefs.length > 0 ? parsedRefs : undefined,
+        scope: concept.scope.trim() || (operation === "create" ? "Type 2 Diabetes" : undefined),
       });
     }
     if (targetType === "relationship") {
@@ -143,18 +184,26 @@ export function KnowledgeGraphChangesView() {
     setBusy(true);
     setError("");
     setNotice("");
+    setNoticeTone("success");
+    const resolvedTargetKey =
+      targetKey.trim() ||
+      (targetType === "relationship" && relationship.from.trim() && relationship.to.trim()
+        ? `${relationship.from.trim()}|${relationship.predicate.trim()}|${relationship.to.trim()}`
+        : targetType === "concept"
+        ? concept.name.trim()
+        : source.ref.trim());
     try {
       await requestApi("/api/doctor/knowledge-graph/proposals", "POST", {
         targetType,
         operation,
-        targetKey: targetKey.trim(),
+        targetKey: resolvedTargetKey,
         proposedPayload,
         reason: reason.trim(),
       });
       setNotice("Your proposal was saved for review. The published graph was not changed.");
       setTargetKey("");
       setReason("");
-      setConcept({ name: "", category: "", description: "", sourceRefs: "", scope: "Type 2 Diabetes" });
+      setConcept({ name: "", category: "", description: "", sourceRefs: "", scope: operation === "create" ? "Type 2 Diabetes" : "" });
       setRelationship({ from: "", predicate: "ASSOCIATED_WITH", to: "", sourceRefs: "", evidenceNote: "", evidenceType: "literature" });
       setSource({ ref: "", authors: "", title: "", publication: "", year: "", doi: "", url: "", kind: "research article", note: "" });
       await loadProposals();
@@ -174,15 +223,31 @@ export function KnowledgeGraphChangesView() {
     setBusy(true);
     setError("");
     setNotice("");
+    setNoticeTone("success");
     try {
-      await requestApi(
+      const response = await requestApi<ReviewResponse>(
         "/api/doctor/knowledge-graph/proposals/" + encodeURIComponent(proposal.id) + "/review",
         "POST",
         { decision, note },
       );
-      setNotice(decision === "approved"
-        ? "Proposal approved for a future curated release. The live graph has not changed."
-        : "Review decision saved.");
+      if (decision === "approved") {
+        if (response.neo4jSynced) {
+          setNoticeTone("success");
+          setNotice("Proposal approved and synced to Neo4j Aura.");
+          setSyncStateByProposal(prev => ({ ...prev, [proposal.id]: "synced" }));
+          onGraphSynced?.();
+        } else if (proposal.target_type === "source") {
+          setNoticeTone("success");
+          setNotice("Literature source proposal approved and recorded in the governance log.");
+        } else {
+          setNoticeTone("warn");
+          setNotice("Proposal approved in governance log, but Neo4j Aura sync was skipped or unavailable.");
+          setSyncStateByProposal(prev => ({ ...prev, [proposal.id]: "skipped" }));
+        }
+      } else {
+        setNoticeTone("success");
+        setNotice("Review decision saved.");
+      }
       await loadProposals();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : "The review decision could not be saved.");
@@ -199,21 +264,38 @@ export function KnowledgeGraphChangesView() {
         <div className="flex items-start gap-3">
           <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-teal-700" />
           <div>
-            <h2 className="text-sm font-bold text-teal-950">Controlled graph changes</h2>
+            <h2 className="text-sm font-bold text-teal-950">Proposal-first ontology governance</h2>
             <p className="mt-1 text-xs leading-5 text-teal-900">
-              Doctors can propose concept, relationship and source changes. An explicitly appointed KG reviewer checks the evidence. Approval prepares a change for a future curator release; it never edits the published Aura graph directly.
+              Doctors submit concept, relationship, and literature source proposals with supporting bibliography citations. An explicitly appointed KG reviewer verifies the evidence (self-review is blocked), and approved concept or relationship updates synchronize to Neo4j Aura.
             </p>
           </div>
         </div>
         <div className="mt-3 flex flex-wrap gap-2 text-[10px] font-semibold">
           <span className="rounded-full border border-teal-200 bg-white px-2.5 py-1 text-teal-800">Draft proposals</span>
-          <span className="rounded-full border border-teal-200 bg-white px-2.5 py-1 text-teal-800">Audited decisions</span>
-          <span className="rounded-full border border-teal-200 bg-white px-2.5 py-1 text-teal-800">No direct Aura writes</span>
+          <span className="rounded-full border border-teal-200 bg-white px-2.5 py-1 text-teal-800">Peer review required</span>
+          <span className="rounded-full border border-teal-200 bg-white px-2.5 py-1 text-teal-800">Governed Aura sync on approval</span>
         </div>
       </section>
 
       {error && <div role="alert" className="rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-800"><AlertCircle className="mr-2 inline h-4 w-4" />{error}</div>}
-      {notice && <div role="status" className="rounded-xl border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-800"><CheckCircle2 className="mr-2 inline h-4 w-4" />{notice}</div>}
+      {notice && (
+        <div
+          role="status"
+          className={
+            "rounded-xl border p-3 text-sm " +
+            (noticeTone === "warn"
+              ? "border-amber-200 bg-amber-50 text-amber-900"
+              : "border-emerald-200 bg-emerald-50 text-emerald-800")
+          }
+        >
+          {noticeTone === "warn" ? (
+            <AlertCircle className="mr-2 inline h-4 w-4" />
+          ) : (
+            <CheckCircle2 className="mr-2 inline h-4 w-4" />
+          )}
+          {notice}
+        </div>
+      )}
 
       <section className="rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
         <div className="flex flex-wrap items-start justify-between gap-3">
@@ -233,31 +315,47 @@ export function KnowledgeGraphChangesView() {
               </select>
             </label>
             <label className="text-xs font-semibold text-slate-600">Action
-              <select className={inputClass} value={operation} onChange={e => setOperation(e.target.value as Operation)}>
+              <select
+                className={inputClass}
+                value={operation}
+                onChange={e => {
+                  const nextOp = e.target.value as Operation;
+                  setOperation(nextOp);
+                  if (nextOp === "create" && !concept.scope) {
+                    setConcept(v => ({ ...v, scope: "Type 2 Diabetes" }));
+                  } else if (nextOp === "update" && concept.scope === "Type 2 Diabetes") {
+                    setConcept(v => ({ ...v, scope: "" }));
+                  }
+                }}
+              >
                 <option value="create">Propose new</option>
                 <option value="update">Propose correction</option>
                 <option value="retire">Propose retirement</option>
               </select>
             </label>
             <label className="text-xs font-semibold text-slate-600">Target key
-              <input required className={inputClass} value={targetKey} onChange={e => setTargetKey(e.target.value)} placeholder={targetType === "concept" ? "e.g. Obesity" : targetType === "source" ? "e.g. [17]" : "From|PREDICATE|To"} />
+              <input required={operation === "retire" || operation === "update"} className={inputClass} value={targetKey} onChange={e => setTargetKey(e.target.value)} placeholder={targetType === "concept" ? "e.g. Obesity" : targetType === "source" ? "e.g. [17]" : "From|PREDICATE|To"} />
             </label>
           </div>
 
           {operation !== "retire" && targetType === "concept" && (
             <div className="grid gap-3 sm:grid-cols-2">
-              <label className={labelClass}>Concept name<input className={inputClass} value={concept.name} onChange={e => setConcept(v => ({ ...v, name: e.target.value }))} /></label>
+              <label className={labelClass}>Concept name<input className={inputClass} value={concept.name} onChange={e => setConcept(v => ({ ...v, name: e.target.value }))} placeholder={operation === "update" ? "Leave blank to keep existing name" : "e.g. Postprandial Hyperglycemia"} /></label>
               <label className={labelClass}>Category<input className={inputClass} value={concept.category} onChange={e => setConcept(v => ({ ...v, category: e.target.value }))} placeholder="Disease, Measurement, Treatment…" /></label>
               <label className={labelClass + " sm:col-span-2"}>Description<textarea className={inputClass} rows={2} value={concept.description} onChange={e => setConcept(v => ({ ...v, description: e.target.value }))} /></label>
-              <label className={labelClass}>Source IDs, comma separated<input className={inputClass} value={concept.sourceRefs} onChange={e => setConcept(v => ({ ...v, sourceRefs: e.target.value }))} placeholder="[1], [17]" /></label>
-              <label className={labelClass}>Scope<input className={inputClass} value={concept.scope} onChange={e => setConcept(v => ({ ...v, scope: e.target.value }))} /></label>
+              <label className={labelClass}>Source IDs, comma separated<input className={inputClass} value={concept.sourceRefs} onChange={e => setConcept(v => ({ ...v, sourceRefs: e.target.value }))} placeholder={operation === "update" ? "Leave blank to preserve existing citations" : "[1], [17]"} /></label>
+              <label className={labelClass}>Scope<input className={inputClass} value={concept.scope} onChange={e => setConcept(v => ({ ...v, scope: e.target.value }))} placeholder="Type 2 Diabetes" /></label>
             </div>
           )}
 
           {operation !== "retire" && targetType === "relationship" && (
             <div className="grid gap-3 sm:grid-cols-2">
               <label className={labelClass}>From concept<input className={inputClass} value={relationship.from} onChange={e => setRelationship(v => ({ ...v, from: e.target.value }))} /></label>
-              <label className={labelClass}>Relationship predicate<input className={inputClass} value={relationship.predicate} onChange={e => setRelationship(v => ({ ...v, predicate: e.target.value.toUpperCase().replace(/[^A-Z0-9_]/g, "_") }))} /></label>
+              <label className={labelClass}>Relationship predicate
+                <select className={inputClass} value={relationship.predicate} onChange={e => setRelationship(v => ({ ...v, predicate: e.target.value }))}>
+                  {ALLOWED_PREDICATES.map(pred => <option key={pred} value={pred}>{pred}</option>)}
+                </select>
+              </label>
               <label className={labelClass}>To concept<input className={inputClass} value={relationship.to} onChange={e => setRelationship(v => ({ ...v, to: e.target.value }))} /></label>
               <label className={labelClass}>Source IDs, comma separated<input className={inputClass} required value={relationship.sourceRefs} onChange={e => setRelationship(v => ({ ...v, sourceRefs: e.target.value }))} placeholder="[1], [17]" /></label>
               <label className={labelClass + " sm:col-span-2"}>Evidence note<textarea className={inputClass} required rows={3} value={relationship.evidenceNote} onChange={e => setRelationship(v => ({ ...v, evidenceNote: e.target.value }))} /></label>
@@ -279,7 +377,7 @@ export function KnowledgeGraphChangesView() {
 
           {operation === "retire" && (
             <p className="rounded-xl border border-amber-200 bg-amber-50 p-3 text-xs leading-5 text-amber-900">
-              Retirement is a soft status proposal. It does not delete the concept, source or relationship, and a reviewer must check dependencies before approval.
+              Submitting a retirement proposal leaves Neo4j Aura unchanged until a KG reviewer checks dependencies and approves its removal from the active ontology.
             </p>
           )}
           <label className={labelClass}>Reason and supporting context<textarea required className={inputClass} rows={3} value={reason} onChange={e => setReason(e.target.value)} placeholder="Explain why this change is needed and what evidence supports it." /></label>
@@ -319,21 +417,37 @@ export function KnowledgeGraphChangesView() {
                     ["under_review", "Take for review"],
                     ["changes_requested", "Request changes"],
                     ["rejected", "Reject"],
-                    ["approved", "Approve for release"],
+                    ["approved", "Approve & sync"],
                   ] as [Decision, string][]).map(([decision, label]) => (
                     <button key={decision} type="button" disabled={busy} onClick={() => void decide(proposal, decision)} className="rounded-lg border border-slate-200 px-3 py-2 text-[11px] font-semibold text-slate-700 hover:bg-slate-50 disabled:opacity-50">{label}</button>
                   ))}
                 </div>
               </div>
             )}
-            {proposal.status === "approved" && <p className="mt-3 flex items-center gap-2 text-[11px] font-semibold text-emerald-700"><CheckCircle2 className="h-4 w-4" />Approved for a future curator release. Not yet published to Aura.</p>}
+            {proposal.status === "approved" && (
+              syncStateByProposal[proposal.id] === "skipped" ? (
+                <p className="mt-3 flex items-center gap-2 text-[11px] font-semibold text-amber-800">
+                  <AlertCircle className="h-4 w-4" />
+                  Approved in governance log · Neo4j Aura sync pending or unavailable.
+                </p>
+              ) : (
+                <p className="mt-3 flex items-center gap-2 text-[11px] font-semibold text-emerald-700">
+                  <CheckCircle2 className="h-4 w-4" />
+                  {proposal.target_type === "source"
+                    ? "Approved and recorded in the bibliography governance log."
+                    : syncStateByProposal[proposal.id] === "synced"
+                    ? "Approved by reviewer and synchronized to Neo4j Aura."
+                    : "Approved by KG reviewer."}
+                </p>
+              )
+            )}
           </article>
         ))}
       </section>
 
       <p className="flex items-start gap-2 rounded-xl border border-slate-200 bg-white p-3 text-[11px] leading-5 text-slate-500">
         <Clock3 className="mt-0.5 h-4 w-4 shrink-0" />
-        This page records proposals and review decisions only. No button here can edit or delete the published Aura graph. Permanent deletion is intentionally unavailable.
+        All ontology changes are audited in Supabase before publication. Direct unguarded Aura mutations are disabled for clinicians.
       </p>
     </div>
   );

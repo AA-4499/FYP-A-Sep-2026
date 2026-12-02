@@ -18,7 +18,7 @@ services:
       - key: SUPABASE_SECRET_KEY
         sync: false
       - key: DOCTOR_INVITE_REDIRECT_URL
-        sync: false
+        value: https://frontend-ecru-nine-89.vercel.app/?auth=invite
       - key: CLINICAL_KG_NEO4J_URI
         value: neo4j+s://e72f4649.databases.neo4j.io
       - key: CLINICAL_KG_NEO4J_USER
@@ -34,7 +34,7 @@ services:
       - key: OPENAI_MODEL
         value: gpt-5.4-mini
       - key: ALLOWED_ORIGINS
-        sync: false
+        value: https://frontend-ecru-nine-89.vercel.app,http://localhost:5173
 
   - type: web
     name: diabetes-digital-twin-frontend

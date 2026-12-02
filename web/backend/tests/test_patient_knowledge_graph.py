@@ -108,6 +108,42 @@ class PatientConditionServiceTests(unittest.TestCase):
         self.assertGreaterEqual(graph['stats']['matched_concept_count'], 2)
         self.assertFalse(hasattr(kg, '_write_and_read'))
 
+    def test_patient_graph_surfaces_signal_matched_ontology_concepts_without_fake_conditions(self):
+        patient = {
+            'condition': 'T2DM',
+            'hba1c': 7.8,
+            'fasting_glucose': 6.9,
+            'bmi': 28.4,
+        }
+        concepts = {
+            'nodes': [
+                {'id': 'concept-t2dm', 'name': 'Type 2 Diabetes', 'category': 'Disease', 'description': 'T2D', 'sourceRefs': ['[17]']},
+                {'id': 'concept-hba1c', 'name': 'HbA1c', 'category': 'Health Indicator', 'description': 'Glycated Hb', 'sourceRefs': ['[9]', '[20]']},
+                {'id': 'concept-gc', 'name': 'Glycaemic Control', 'category': 'Clinical Concept', 'description': 'Control', 'sourceRefs': ['[20]']},
+            ],
+            'edges': [{
+                'id': 'edge-hba1c-gc',
+                'source': 'concept-hba1c',
+                'target': 'concept-gc',
+                'predicate': 'ASSESSES',
+                'label': 'assesses',
+                'sourceRefs': ['[9]', '[20]'],
+                'evidenceNote': 'HbA1c assesses glycemic control.',
+                'evidenceStatus': 'reviewed',
+            }],
+        }
+        with patch.object(kg, 'get_patient', return_value=patient), \
+             patch('services.clinical_knowledge_graph_service.get_clinical_knowledge_graph', return_value=concepts):
+            graph = kg.get_patient_knowledge_graph('record-a')
+        node_ids = {node['data'].get('id') for node in graph['elements']['nodes']}
+        self.assertEqual(1, graph['stats']['condition_count'])
+        self.assertIn('concept-hba1c', node_ids)
+        self.assertIn('concept-gc', node_ids)
+        self.assertTrue(any(
+            edge['data'].get('evidenceStatus') == 'reviewed' and '[20]' in (edge['data'].get('sourceRefs') or [])
+            for edge in graph['elements']['edges']
+        ))
+
 
 class PatientConditionApiTests(unittest.TestCase):
     def setUp(self):

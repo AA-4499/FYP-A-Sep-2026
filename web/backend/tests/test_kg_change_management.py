@@ -62,6 +62,60 @@ class KGProposalValidationTests(unittest.TestCase):
         with self.assertRaises(kg_changes.KGProposalValidationError):
             kg_changes.set_permission("admin", "user", "admin", True, "Reason.")
 
+    def test_rejects_unallowlisted_predicates_self_loops_and_unresolvable_relationship_keys(self):
+        # Unsupported predicate outside ALLOWED_PREDICATES must be rejected at proposal submission
+        with self.assertRaises(kg_changes.KGProposalValidationError):
+            kg_changes.validate_proposal(
+                "relationship",
+                "create",
+                "Metformin|TREATS|Type 2 Diabetes",
+                {
+                    "from": "Metformin",
+                    "relationship": "TREATS",
+                    "to": "Type 2 Diabetes",
+                    "sourceRefs": ["[17]"],
+                    "evidenceNote": "Unsupported predicate.",
+                },
+                "Add treatment edge.",
+            )
+        # Case-insensitive self-loop must be rejected
+        with self.assertRaises(kg_changes.KGProposalValidationError):
+            kg_changes.validate_proposal(
+                "relationship",
+                "create",
+                "Obesity|ASSOCIATED_WITH|obesity",
+                {
+                    "from": "Obesity",
+                    "relationship": "ASSOCIATED_WITH",
+                    "to": "obesity",
+                    "sourceRefs": ["[17]"],
+                    "evidenceNote": "Self loop.",
+                },
+                "Invalid self loop.",
+            )
+        # Relationship retirement with free-text target_key cannot resolve Aura endpoints and must fail validation
+        with self.assertRaises(kg_changes.KGProposalValidationError):
+            kg_changes.validate_proposal("relationship", "retire", "arbitrary-edge-key", {}, "Retire edge.")
+        self.assertEqual(
+            {},
+            kg_changes.validate_proposal(
+                "relationship",
+                "retire",
+                "Obesity|RISK_FACTOR_FOR|Type 2 Diabetes",
+                {},
+                "Retire superseded relationship.",
+            ),
+        )
+        # Relationship partial update with valid From|PREDICATE|To target_key succeeds
+        updated = kg_changes.validate_proposal(
+            "relationship",
+            "update",
+            "Obesity|RISK_FACTOR_FOR|Type 2 Diabetes",
+            {"sourceRefs": ["[1]", "[17]"], "evidenceNote": "Expanded citation list."},
+            "Add second citation.",
+        )
+        self.assertEqual(["[1]", "[17]"], updated["sourceRefs"])
+
 
 if __name__ == "__main__":
     unittest.main()

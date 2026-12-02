@@ -9,7 +9,7 @@ const compile = (file) => ts.transpileModule(readFileSync(new URL(`../src/lib/${
   compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext },
 }).outputText.replace(/from (['"])\.\/supabase\1/, `from ${JSON.stringify(stub)}`);
 const admin = uri(compile('adminApi'));
-const forecast = uri('export function getForecastApiUrl() { return "https://api.example"; }');
+const forecast = uri('export function getAdminApiUrl() { return "https://api.example"; }');
 const compiled = compile('doctorInvitations')
   .replace(/from (['"])\.\/adminApi\1/, `from ${JSON.stringify(admin)}`)
   .replace(/from (['"])\.\/forecast\1/, `from ${JSON.stringify(forecast)}`);

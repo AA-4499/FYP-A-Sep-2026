@@ -12,6 +12,7 @@ from urllib.parse import urlsplit
 import requests
 
 from models.training.supabase_io import supabase_config, supabase_headers
+from services.kg_concept_normalization import ALLOWED_PREDICATES, parse_relationship_target_key
 
 
 class KGChangeManagementUnavailableError(RuntimeError):
@@ -112,6 +113,14 @@ def validate_proposal(target_type: str, operation: str, target_key: str,
     if operation == "retire":
         if proposed_payload:
             raise KGProposalValidationError("Retirement proposals cannot contain replacement fields.")
+        if target_type == "relationship":
+            key_src, key_pred, key_tgt = parse_relationship_target_key(target_key)
+            if not key_src or not key_tgt or key_pred not in ALLOWED_PREDICATES:
+                raise KGProposalValidationError(
+                    "Relationship retirement target key must use From|PREDICATE|To with an allowed relationship predicate."
+                )
+            if key_src.casefold() == key_tgt.casefold():
+                raise KGProposalValidationError("Source and target concepts must be different.")
         return {}
 
     allowed = PAYLOAD_FIELDS[target_type]
@@ -152,6 +161,10 @@ def validate_proposal(target_type: str, operation: str, target_key: str,
         elif field == "relationship":
             if not isinstance(value, str) or not PREDICATE.fullmatch(value):
                 raise KGProposalValidationError("Relationship predicates must use uppercase snake case.")
+            if value not in ALLOWED_PREDICATES:
+                raise KGProposalValidationError(
+                    f"Unsupported relationship predicate '{value}'. Choose one of the governed clinical relationship types."
+                )
         elif field == "ref":
             if not isinstance(value, str) or not REFERENCE_ID.fullmatch(value):
                 raise KGProposalValidationError("Source ref must match a bibliography ID such as [17].")
@@ -164,6 +177,16 @@ def validate_proposal(target_type: str, operation: str, target_key: str,
         if not isinstance(source_refs, list) or not source_refs:
             raise KGProposalValidationError("A relationship proposal must include at least one bibliography source ID.")
         _validate_text(proposed_payload.get("evidenceNote"), "evidenceNote", required=True, maximum=4000)
+        key_src, key_pred, key_tgt = parse_relationship_target_key(target_key)
+        resolved_src = str(proposed_payload.get("from") or key_src).strip()
+        resolved_pred = str(proposed_payload.get("relationship") or key_pred).strip().upper()
+        resolved_tgt = str(proposed_payload.get("to") or key_tgt).strip()
+        if not resolved_src or not resolved_tgt or resolved_pred not in ALLOWED_PREDICATES:
+            raise KGProposalValidationError(
+                "Specify from, relationship, and to fields (or target key formatted as From|PREDICATE|To) with an allowed predicate."
+            )
+        if resolved_src.casefold() == resolved_tgt.casefold():
+            raise KGProposalValidationError("Source and target concepts must be different.")
     return proposed_payload
 
 

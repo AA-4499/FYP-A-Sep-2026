@@ -40,6 +40,12 @@ from services.clinical_knowledge_graph_service import (
     ClinicalKnowledgeGraphUnavailableError,
     get_clinical_knowledge_graph,
 )
+from services.kg_sync_service import (
+    delete_clinical_concept,
+    sync_approved_proposal_to_neo4j,
+    upsert_clinical_concept,
+    upsert_clinical_relationship,
+)
 from models.training.supabase_io import SupabaseStorageError
 from services.patient_assignment_service import (
     PatientAssignmentUnavailableError,
@@ -115,7 +121,7 @@ def authorize_api_request():
     return None
 
 if CORS is not None:
-    allowed_origins = [o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000,http://localhost:5173").split(",") if o.strip()]
+    allowed_origins = [o.strip().rstrip("/") for o in os.environ.get("ALLOWED_ORIGINS", "https://frontend-ecru-nine-89.vercel.app,http://localhost:3000,http://localhost:5173").split(",") if o.strip()]
     CORS(app, resources={r"/api/*": {"origins": allowed_origins}})
 
 BASE_DIR = Path(__file__).resolve().parent
@@ -299,8 +305,14 @@ def doctor_list_kg_change_proposals():
     try:
         permissions = get_kg_user_permissions(user_id)
         can_review = "kg_reviewer" in permissions
+        can_curate = "kg_curator" in permissions
         proposals = list_kg_change_proposals(user_id, can_review=can_review)
-        return jsonify({"proposals": proposals, "canReview": can_review, "userId": user_id})
+        return jsonify({
+            "proposals": proposals,
+            "canReview": can_review,
+            "canCurate": can_curate,
+            "userId": user_id,
+        })
     except KGChangeManagementUnavailableError as exc:
         app.logger.warning("KG proposal list unavailable: %s", type(exc).__name__)
         return jsonify({"error": str(exc)}), 503
@@ -310,7 +322,9 @@ def doctor_list_kg_change_proposals():
 @require_auth(frozenset({"doctor"}))
 def doctor_submit_kg_change_proposal():
     user = getattr(g, "current_user", {}) or {}
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Provide a JSON object."}), 400
     try:
         proposal = submit_kg_change_proposal(
             str(user.get("id") or ""),
@@ -332,7 +346,9 @@ def doctor_submit_kg_change_proposal():
 @require_auth(frozenset({"doctor"}))
 def doctor_review_kg_change_proposal(proposal_id: str):
     user = getattr(g, "current_user", {}) or {}
-    payload = request.get_json(silent=True) or {}
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Provide a JSON object."}), 400
     try:
         proposal = review_kg_change_proposal(
             str(user.get("id") or ""),
@@ -340,13 +356,123 @@ def doctor_review_kg_change_proposal(proposal_id: str):
             payload.get("decision"),
             payload.get("note"),
         )
-        return jsonify({"proposal": proposal, "published": False})
+        synced = False
+        decision_status = str(
+            (proposal.get("status") if isinstance(proposal, dict) else None)
+            or payload.get("decision")
+            or ""
+        ).strip().lower()
+        if decision_status == "approved":
+            synced = sync_approved_proposal_to_neo4j(proposal)
+        target_type = str((proposal.get("target_type") if isinstance(proposal, dict) else "") or "").strip().lower()
+        neo4j_synced = bool(synced and target_type != "source")
+        return jsonify({
+            "proposal": proposal,
+            "published": synced,
+            "neo4jSynced": neo4j_synced,
+        })
     except PermissionError as exc:
         return jsonify({"error": str(exc)}), 403
     except KGProposalValidationError as exc:
         return jsonify({"error": str(exc)}), 400
     except KGChangeManagementUnavailableError as exc:
         app.logger.warning("KG review decision unavailable: %s", type(exc).__name__)
+        return jsonify({"error": str(exc)}), 503
+
+
+def _require_kg_curator():
+    """Fail closed unless the authenticated user holds explicit kg_curator permission."""
+    user = getattr(g, "current_user", {}) or {}
+    user_id = str(user.get("id") or "")
+    if not user_id:
+        return jsonify({"error": "Authentication required."}), 401
+    try:
+        permissions = get_kg_user_permissions(user_id)
+    except KGChangeManagementUnavailableError as exc:
+        app.logger.warning("KG curator permission lookup unavailable: %s", type(exc).__name__)
+        return jsonify({"error": str(exc)}), 503
+    if "kg_curator" not in permissions:
+        return jsonify({
+            "error": "Direct Neo4j Aura mutations require kg_curator permission. Submit a change proposal instead."
+        }), 403
+    return None
+
+
+@app.route("/api/doctor/knowledge-graph/concepts", methods=["POST"])
+@require_auth(frozenset({"doctor"}))
+def doctor_upsert_kg_concept():
+    """Create or update a :MedicalConcept node in Neo4j Aura (kg_curator only)."""
+    denial = _require_kg_curator()
+    if denial is not None:
+        return denial
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Provide a JSON object."}), 400
+    user_id = str((getattr(g, "current_user", {}) or {}).get("id") or "")
+    try:
+        saved = upsert_clinical_concept(
+            name=str(payload.get("name") or ""),
+            category=str(payload.get("category") or "Clinical Concept"),
+            description=str(payload.get("description") or ""),
+            source_refs=payload.get("sourceRefs"),
+        )
+        app.logger.info("KG curator %s upserted concept '%s'", user_id, saved.get("name"))
+        return jsonify({"concept": saved, "synced": True}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except ClinicalKnowledgeGraphUnavailableError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.route("/api/doctor/knowledge-graph/concepts/<path:concept_name>", methods=["DELETE"])
+@require_auth(frozenset({"doctor"}))
+def doctor_delete_kg_concept(concept_name: str):
+    """Retire/remove a :MedicalConcept node from Neo4j Aura (kg_curator only)."""
+    denial = _require_kg_curator()
+    if denial is not None:
+        return denial
+    user_id = str((getattr(g, "current_user", {}) or {}).get("id") or "")
+    try:
+        result = delete_clinical_concept(concept_name)
+        app.logger.info("KG curator %s deleted concept '%s'", user_id, concept_name)
+        return jsonify(result)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except ClinicalKnowledgeGraphUnavailableError as exc:
+        return jsonify({"error": str(exc)}), 503
+
+
+@app.route("/api/doctor/knowledge-graph/relationships", methods=["POST"])
+@require_auth(frozenset({"doctor"}))
+def doctor_upsert_kg_relationship():
+    """Create or update a clinical relationship between two :MedicalConcept nodes in Neo4j Aura (kg_curator only)."""
+    denial = _require_kg_curator()
+    if denial is not None:
+        return denial
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Provide a JSON object."}), 400
+    user_id = str((getattr(g, "current_user", {}) or {}).get("id") or "")
+    try:
+        saved = upsert_clinical_relationship(
+            source_name=str(payload.get("sourceName") or ""),
+            predicate=str(payload.get("predicate") or ""),
+            target_name=str(payload.get("targetName") or ""),
+            evidence_note=str(payload.get("evidenceNote") or ""),
+            evidence_status=str(payload.get("evidenceStatus") or "reviewed"),
+            source_refs=payload.get("sourceRefs"),
+        )
+        app.logger.info(
+            "KG curator %s upserted relationship '%s -[%s]-> %s'",
+            user_id,
+            saved.get("sourceName"),
+            saved.get("predicate"),
+            saved.get("targetName"),
+        )
+        return jsonify({"relationship": saved, "synced": True}), 201
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except ClinicalKnowledgeGraphUnavailableError as exc:
         return jsonify({"error": str(exc)}), 503
 
 
@@ -423,9 +549,15 @@ def doctor_patient_knowledge_graph_analysis(patient_id: str):
     denial = _verify_doctor_patient_assignment(patient_id)
     if denial is not None:
         return denial
+    payload = request.get_json(silent=True)
+    if payload is not None and not isinstance(payload, dict):
+        return jsonify({"error": "Provide a JSON object."}), 400
+    raw_signals = (payload or {}).get("signals")
+    if raw_signals is not None and not isinstance(raw_signals, dict):
+        return jsonify({"error": "Optional signals field must be a JSON object."}), 400
     try:
         graph = get_patient_knowledge_graph(patient_id)
-        analysis = analyze_patient_knowledge_graph(graph)
+        analysis = analyze_patient_knowledge_graph(graph, patient_signals=raw_signals)
         analysis["patientId"] = patient_id
         return jsonify(analysis)
     except ValueError as exc:

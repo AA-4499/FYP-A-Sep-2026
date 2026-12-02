@@ -93,6 +93,18 @@ class DoctorInvitationTests(unittest.TestCase):
                 self.assertEqual(503, self.send().status_code)
         self.post.assert_not_called()
 
+    def test_missing_redirect_env_uses_production_default(self):
+        self.post.side_effect = [response(200, {'token': 'reserved-token'}), response(200, {
+            'id': 'doctor-id', 'app_metadata': {'role': 'doctor', 'doctor_invitation': 'reserved-token'}})]
+        with patch.dict(os.environ):
+            os.environ.pop('DOCTOR_INVITE_REDIRECT_URL', None)
+            result = self.send()
+        self.assertEqual(201, result.status_code)
+        self.assertEqual(
+            {'redirect_to': 'https://frontend-ecru-nine-89.vercel.app/?auth=invite'},
+            self.post.call_args_list[1].kwargs['params'],
+        )
+
 
 if __name__ == '__main__':
     unittest.main()

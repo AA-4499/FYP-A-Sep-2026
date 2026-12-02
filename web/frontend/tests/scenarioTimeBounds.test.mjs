@@ -25,22 +25,67 @@ test('chart bounds follow the recorded midnight window, include full activity du
  assert.throws(()=>scenario.compileScenario([{...walk,at:'2021-01-02T05:16'}],origin,6,'integrated'),/ending within six hours/);
 });
 
-test('time checkboxes default to chart bounds, custom mode removes picker bounds but cannot run an invisible event',async()=>{
+test('relative time helpers anchor events to the patient origin and respect activity duration',()=>{
+ assert.equal(scenario.defaultEventOffset('meal','integrated'),1);
+ assert.equal(scenario.defaultEventOffset('insulin','integrated'),1);
+ assert.equal(scenario.defaultEventOffset('activity','integrated'),1);
+ assert.equal(scenario.defaultEventOffset('activity','auxiliary'),15);
+ assert.equal(scenario.relativeEventTime(origin,1),'2021-01-01T23:46');
+ assert.equal(scenario.relativeEventTime(origin,30),'2021-01-02T00:15');
+ assert.equal(scenario.relativeEventTime(origin,60),'2021-01-02T00:45');
+ assert.equal(scenario.relativeEventTime(origin,120),'2021-01-02T01:45');
+ const act120=scenario.relativeTimeOptions(origin,6,'activity','120','integrated');
+ assert.equal(act120.find(o=>o.minutes===240)?.disabled,false);
+ assert.equal(act120.find(o=>o.minutes===300)?.disabled,true);
+});
+
+test('adding meal, insulin or activity defaults to Now and relative time selection updates all event types',async()=>{
  const {ScenarioBuilder}=module('../src/components/ScenarioBuilder.tsx',{'./ActivityPicker':{ActivityPicker:'activity-picker'},'./InsulinPicker':{InsulinPicker:'insulin-picker'},'./FoodCompositionPicker':{FoodCompositionPicker:'food-picker'},'../lib/scenario':scenario});
- let drafts=[meal,walk],tree,submitted,start=origin;
- const render=()=>React.createElement(ScenarioBuilder,{value:drafts,onChange:next=>{drafts=next;tree.update(render());},start,hours:6,engine:'integrated',allowedKinds:['meal','activity'],onRun:c=>{submitted=c;return true;},onReset(){}});
+ let drafts=[],tree,submitted,start=origin;
+ const render=()=>React.createElement(ScenarioBuilder,{value:drafts,onChange:next=>{drafts=next;tree.update(render());},start,hours:6,engine:'integrated',allowedKinds:['meal','insulin','activity'],onRun:c=>{submitted=c;return true;},onReset(){}});
  act(()=>{tree=create(render());});
- const time=()=>tree.root.findByProps({'aria-label':'Event 2 time'});
- const checkbox=()=>tree.root.findByProps({'aria-label':'Event 2 limit time to chart'});
+ const addSelect=()=>tree.root.findByProps({'aria-label':'Add scenario event'});
+ act(()=>addSelect().props.onChange({target:{value:'meal'}}));
+ act(()=>addSelect().props.onChange({target:{value:'insulin'}}));
+ act(()=>addSelect().props.onChange({target:{value:'activity'}}));
+ assert.equal(drafts.length,3);
+ assert.equal(drafts[0].at,'2021-01-01T23:46');
+ assert.equal(drafts[1].at,'2021-01-01T23:46');
+ assert.equal(drafts[2].at,'2021-01-01T23:46');
+
+ // Quick preset "30 min" on insulin (Event 2) and "1 hr" on activity (Event 3).
+ const quick2=tree.root.findByProps({'aria-label':'Event 2 quick time'}).findAllByType('button');
+ act(()=>quick2.find(b=>b.children.includes('30 min')).props.onClick());
+ assert.equal(drafts[1].at,'2021-01-02T00:15');
+
+ const quick3=tree.root.findByProps({'aria-label':'Event 3 quick time'}).findAllByType('button');
+ act(()=>quick3.find(b=>b.children.includes('1 hr')).props.onClick());
+ assert.equal(drafts[2].at,'2021-01-02T00:45');
+
+ // Select "In 5 hours" on activity, then set duration to 90 min (exceeds 6h window).
+ const time3=()=>tree.root.findByProps({'aria-label':'Event 3 time'});
  const run=()=>tree.root.findAllByType('button').find(button=>button.props.type==='submit');
- assert.equal(checkbox().props.checked,true);assert.equal(time().props.min,'2021-01-01T23:46');assert.equal(time().props.max,'2021-01-02T05:15');
- act(()=>tree.root.findByProps({'aria-label':'Event 2 amount'}).props.onChange({target:{value:'60'}}));assert.equal(time().props.max,'2021-01-02T04:45');
- act(()=>time().props.onChange({target:{value:'2021-01-02T05:20'}}));assert.equal(time().props['aria-invalid'],true);assert.equal(run().props.disabled,true);
- act(()=>checkbox().props.onChange({target:{checked:false}}));assert.equal(time().props.min,undefined);assert.equal(time().props.max,undefined);
- assert.equal(time().props.value,'2021-01-02T05:20');assert.equal(run().props.disabled,true);assert.ok(JSON.stringify(tree.toJSON()).includes('activity would finish after'));
- act(()=>time().props.onChange({target:{value:'2021-01-02T02:45'}}));assert.equal(time().props['aria-invalid'],undefined);assert.equal(run().props.disabled,false);
- await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}));assert.equal(submitted.schedule.length,2);
- act(()=>checkbox().props.onChange({target:{checked:true}}));assert.equal(time().props.max,'2021-01-02T04:45');assert.equal(time().props.value,'2021-01-02T02:45');
- act(()=>{start='2021-01-02T08:00:00Z';tree.update(render());});assert.equal(time().props.min,'2021-01-02T08:01');assert.equal(run().props.disabled,true);
+ act(()=>time3().props.onChange({target:{value:'2021-01-02T04:45'}}));
+ assert.equal(drafts[2].at,'2021-01-02T04:45');
+ act(()=>tree.root.findByProps({'aria-label':'Event 3 amount'}).props.onChange({target:{value:'90'}}));
+ assert.equal(time3().props['aria-invalid'],true);
+ assert.equal(run().props.disabled,true);
+
+ // Choose "In 2 hours" on activity -> valid again.
+ act(()=>quick3.find(b=>b.children.includes('2 hr')).props.onClick());
+ assert.equal(drafts[2].at,'2021-01-02T01:45');
+ assert.equal(time3().props['aria-invalid'],undefined);
+ assert.equal(run().props.disabled,false);
+
+ // Fill required insulin & activity fields and run.
+ drafts[1]={...drafts[1],description:'Rapid analogue',amount:'4'};
+ drafts[2]={...drafts[2],activityId:'17190',description:'Walking',met:'3.8'};
+ act(()=>{tree.update(render());});
+ await act(async()=>tree.root.findByType('form').props.onSubmit({preventDefault(){}}));
+ assert.equal(submitted.schedule.length,3);
+
+ // If origin shifts, stale event time is flagged until updated.
+ act(()=>{start='2021-01-02T08:00:00Z';tree.update(render());});
+ assert.equal(run().props.disabled,true);
  act(()=>tree.unmount());
 });

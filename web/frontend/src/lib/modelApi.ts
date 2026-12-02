@@ -1,5 +1,5 @@
 import { getSupabaseClient } from './supabase';
-import { getForecastApiUrl } from './forecast';
+import { getAdminApiUrl } from './forecast';
 
 export interface ModelMetrics { mae_mg_dl: number; rmse_mg_dl: number }
 export interface ModelComparison {
@@ -57,7 +57,7 @@ async function modelRequest(method: 'GET' | 'POST', path: string) {
   const client = getSupabaseClient();
   const session = client ? (await client.auth.getSession()).data.session : null;
   if (!session) throw new Error('Sign in as an administrator.');
-  const base = getForecastApiUrl();
+  const base = getAdminApiUrl();
   if (!base) throw new Error('Configure the model service address in Service connection on the Digital twin page.');
   let response: Response;
   try {

@@ -1,5 +1,5 @@
 import { getSupabaseClient } from './supabase';
-import { getForecastApiUrl } from './forecast';
+import { getAdminApiUrl } from './forecast';
 import { AdminApiError, normalizeAdminError } from './adminApi';
 
 export interface DoctorInvitationInput {
@@ -16,7 +16,7 @@ export async function inviteDoctor(input: DoctorInvitationInput): Promise<{ mess
   const { data, error } = await client.auth.getSession();
   if (error || !data.session) throw new AdminApiError('session', 'Your session has expired. Please sign in again.');
   try {
-    const response = await fetch(`${getForecastApiUrl()}/api/admin/doctors/invite`, {
+    const response = await fetch(`${getAdminApiUrl()}/api/admin/doctors/invite`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${data.session.access_token}` },
       body: JSON.stringify(input),

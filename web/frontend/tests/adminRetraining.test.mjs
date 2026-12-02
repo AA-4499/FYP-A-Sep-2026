@@ -13,7 +13,7 @@ const stub = moduleUrl(`
 export const getSupabaseClient = () => ({
   auth: { getSession: async () => ({ data: { session: { access_token: 'test-token' } } }) }
 });
-export const getForecastApiUrl = () => 'https://api.example.test';
+export const getAdminApiUrl = () => 'https://api.example.test';
 `);
 
 let code = compile(readFileSync(new URL('../src/lib/modelApi.ts', import.meta.url), 'utf8'));

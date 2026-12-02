@@ -10,6 +10,7 @@ from auth import require_auth, request_access_token
 from models.training.supabase_io import supabase_config, supabase_headers
 
 doctor_invitation_api = Blueprint('doctor_invitation_api', __name__)
+DEFAULT_DOCTOR_INVITE_REDIRECT_URL = 'https://frontend-ecru-nine-89.vercel.app/?auth=invite'
 
 
 @doctor_invitation_api.post('/api/admin/doctors/invite')
@@ -31,7 +32,7 @@ def invite_doctor():
         return jsonify(error='Enter a valid email address.'), 400
 
     # Never accept a redirect URL from the request or its Origin header.
-    origin = os.environ.get('DOCTOR_INVITE_REDIRECT_URL', '').strip()
+    origin = os.environ.get('DOCTOR_INVITE_REDIRECT_URL', DEFAULT_DOCTOR_INVITE_REDIRECT_URL).strip()
     parsed = urlsplit(origin)
     if (parsed.scheme not in ('https', 'http') or not parsed.netloc
             or parsed.username or parsed.password or parsed.fragment

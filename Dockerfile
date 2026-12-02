@@ -14,7 +14,8 @@ RUN python -m pip install --upgrade pip setuptools wheel
 # The only Python requirements file that exists at the repository root level is
 # web/backend/requirements.txt; requirements-dev.txt extends it via "-r requirements.txt".
 COPY web/backend/requirements.txt /app/requirements.txt
-RUN pip install -r requirements.txt
+RUN pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cpu "torch>=2.0" \
+    && pip install --no-cache-dir -r requirements.txt
 
 # SMPL-capable dependency layer used by the dashboard and export service only.
 FROM core-deps AS smpl-deps
@@ -51,3 +52,11 @@ CMD ["jupyter", "lab", "--ip=0.0.0.0", "--port=8888", "--no-browser"]
 
 FROM dashboard AS smpl-runtime
 CMD ["python", "-m", "src.export_smpl", "--bmi", "30", "--risk", "65", "--out", "artifacts_notebook/digital_twin.glb"]
+
+# Default production API target for untargeted Render Docker builds.
+FROM core-deps AS render-api
+COPY . /app
+ENV PYTHONUNBUFFERED=1
+ENV FLASK_HOST=0.0.0.0
+ENV OMP_NUM_THREADS=1
+CMD ["sh", "-c", "exec gunicorn --chdir web/backend -w 1 --threads 2 --timeout 180 -b 0.0.0.0:${PORT:-10000} app:app"]

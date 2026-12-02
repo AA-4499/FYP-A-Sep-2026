@@ -5,7 +5,7 @@ import { ErrorBoundary } from "../ErrorBoundary";
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   Activity, ArrowLeft, ChevronRight, LayoutDashboard, Link2, RefreshCw,
-  Network, ShieldAlert, ShieldCheck, Users,
+  ShieldAlert, ShieldCheck, Users,
 } from 'lucide-react';
 import type { AdminApiError, AdminOverview, AdminRole } from '../../lib/adminApi';
 import {
@@ -32,7 +32,6 @@ const pages = [
   { id: 'admin_assignments', label: 'Patient assignments', icon: Link2 },
   { id: 'admin_activity', label: 'Activity history', icon: Activity },
   { id: 'admin_retraining', label: 'Retrain model', icon: RefreshCw },
-  { id: 'admin_kg_access', label: 'KG reviewer access', icon: Network },
   { id: 'admin_settings', label: 'Settings', icon: LayoutDashboard },
 ] as const;
 

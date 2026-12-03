@@ -464,6 +464,7 @@ export function PatientWorkspace({
             recommendationsUpdatedAt={recommendationsUpdatedAt}
             canViewKnowledgeGraph={true}
             viewerRole="patient"
+            kgRefreshTrigger={forecastUpdatedAt ?? undefined}
             pendingReviewNotice={
               recommendations.length > 0 && approvedSidebarRecommendations.length === 0
                 ? "New suggestions from your latest glucose data have been sent to your doctor for review and will appear here once approved."

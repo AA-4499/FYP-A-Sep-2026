@@ -3,6 +3,7 @@ import { verifyForecastReadback } from "./forecastReadback";
 import { requestModelService } from './modelServiceRequest';
 import { isRetiredModelOrigin, readForecastApiOverride } from './retiredModelConnection';
 import { resolveMainApiOrigin } from './mainApiOrigin';
+import type { ShapExplanation } from "../types";
 
 export type ForecastSource = "browser" | "preview" | "local" | "supabase";
 
@@ -24,6 +25,7 @@ export interface GlucoseForecast {
   exposure?: { iob_units: number; described_meals: number; converted_meals: number; excluded_insulin: number; warmup_incomplete: boolean };
   uncertainty?: string;
   plans?: unknown;
+  shap_explanation?: ShapExplanation | null;
   patient_id: string;
   record_id: string;
   source: string;

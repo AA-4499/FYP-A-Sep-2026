@@ -1,5 +1,6 @@
 import {predictConditional,validateConditionalModel,type ConditionalModel} from './conditionalDecoder';
 import {buildFuturePlan,withoutPlannedEvents,type ConditionalHistory,type Plan} from './conditionalFeatures';
+import {computeExactGroupedShapley} from './exactShapley';
 self.onmessage=({data}:{data:{model:ConditionalModel;history:ConditionalHistory;baseline:Plan;scenario:Plan;minutes:number}})=>{
  try{
   const model=validateConditionalModel(data.model),history=data.history;
@@ -21,6 +22,14 @@ self.onmessage=({data}:{data:{model:ConditionalModel;history:ConditionalHistory;
    const noMacros=changed.map(row=>row.map((v,i)=>i>=10&&i<=13?0:v));
    explanations.push({name:'Planned meal composition (masked and rerun)',change:scenario[index]-predictConditional(model,history.features,history.staticContext,noMacros)[index]});
   }
-  self.postMessage({result:{baseline,scenario,explanations,baselineFuture:base,scenarioFuture:changed}});
+  const shap_explanation=computeExactGroupedShapley({
+   model,
+   historyFeatures:history.features,
+   staticContext:history.staticContext,
+   futureFeatures:changed,
+   historicalOnlyFutureFeatures:bolusRemoved,
+   horizonIndex:model.horizons_minutes.length-1,
+  });
+  self.postMessage({result:{baseline,scenario,explanations,shap_explanation,baselineFuture:base,scenarioFuture:changed}});
  }catch(e){self.postMessage({error:e instanceof Error?e.message:'Conditional prediction failed.'});}
 };

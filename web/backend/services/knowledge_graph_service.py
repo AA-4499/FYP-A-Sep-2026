@@ -375,6 +375,39 @@ def get_patient_knowledge_graph(
 
     signals = extract_patient_signals(patient)
     result = _compose_patient_graph(patient_id, conditions, clinical_graph, signals=signals)
+    try:
+        from .prediction_history_kg_service import build_prediction_history_shap_elements
+        history_elements = build_prediction_history_shap_elements(patient_id)
+    except Exception as exc:
+        logger.warning("Could not load prediction history while composing patient KG: %s", type(exc).__name__)
+        history_elements = {"nodes": [], "edges": [], "prediction_history_count": 0, "shap_feature_count": 0}
+
+    existing_node_ids = {
+        str(node.get("data", {}).get("id") or "")
+        for node in result["elements"]["nodes"]
+        if isinstance(node, Mapping) and isinstance(node.get("data"), Mapping)
+    }
+    existing_edge_ids = {
+        str(edge.get("data", {}).get("id") or "")
+        for edge in result["elements"]["edges"]
+        if isinstance(edge, Mapping) and isinstance(edge.get("data"), Mapping)
+    }
+    for node in history_elements.get("nodes") or []:
+        nid = str((node.get("data") or {}).get("id") or "") if isinstance(node, Mapping) else ""
+        if nid and nid not in existing_node_ids:
+            result["elements"]["nodes"].append(node)
+            existing_node_ids.add(nid)
+    for edge in history_elements.get("edges") or []:
+        eid = str((edge.get("data") or {}).get("id") or "") if isinstance(edge, Mapping) else ""
+        if eid and eid not in existing_edge_ids:
+            result["elements"]["edges"].append(edge)
+            existing_edge_ids.add(eid)
+
+    result["stats"]["total_nodes"] = len(result["elements"]["nodes"])
+    result["stats"]["total_edges"] = len(result["elements"]["edges"])
+    result["stats"]["prediction_history_count"] = int(history_elements.get("prediction_history_count") or 0)
+    result["stats"]["shap_feature_count"] = int(history_elements.get("shap_feature_count") or 0)
+
     if signals:
         result["signals"] = signals
     return result

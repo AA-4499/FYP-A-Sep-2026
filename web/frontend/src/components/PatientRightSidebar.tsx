@@ -42,6 +42,7 @@ interface PatientRightSidebarProps {
   doctorControlsSlot?: React.ReactNode;
   pendingReviewNotice?: string;
   onDraftRecommendation?: (draft: RecommendationDraftFromEvidence) => void;
+  kgRefreshTrigger?: number | string;
 }
 
 /** Compose factual recorded patient graph nodes (used before or alongside Neo4j Aura enrichment). */
@@ -66,6 +67,7 @@ export function PatientRightSidebar({
   doctorControlsSlot,
   pendingReviewNotice,
   onDraftRecommendation,
+  kgRefreshTrigger,
 }: PatientRightSidebarProps) {
   // If canViewKnowledgeGraph is false, active tab is strictly "recommendations"
   const [activeTab, setActiveTab] = useState<SidebarTab>(
@@ -461,6 +463,7 @@ export function PatientRightSidebar({
             viewerRole={viewerRole}
             isExtended={isExtended}
             onToggleExtend={() => setIsExtended((prev) => !prev)}
+            refreshTrigger={kgRefreshTrigger}
             onDraftRecommendation={
               viewerRole === "doctor" && onDraftRecommendation
                 ? handleDraftFromEvidence

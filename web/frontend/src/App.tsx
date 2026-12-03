@@ -559,6 +559,7 @@ function Workspace({
               recommendationMode="care_team"
               recommendationsUpdatedAt={recommendationsUpdatedAt}
               canViewKnowledgeGraph={canViewKnowledgeGraph}
+              kgRefreshTrigger={forecastSavedAt ?? undefined}
               onNavigate={navigate}
               isOpen={patientRightSidebarOpen}
               onClose={() => setPatientRightSidebarOpen(false)}

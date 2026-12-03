@@ -91,8 +91,11 @@ test('search popup and automatic duration volume use sourced presets within trai
 
 const worker={};
 {
+ const exactShapleyMod={exports:{}};
+ const shapJs=ts.transpileModule(readFileSync(new URL('../src/lib/exactShapley.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
+ new Function('require','module','exports',shapJs)(id=>id==='./conditionalDecoder'?decoder:{},exactShapleyMod,exactShapleyMod.exports);
  const js=ts.transpileModule(readFileSync(new URL('../src/lib/conditionalPrediction.worker.ts',import.meta.url),'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2020,module:ts.ModuleKind.CommonJS}}).outputText;
- new Function('require','self','exports',js)(id=>id==='./conditionalDecoder'?decoder:features,worker,{});
+ new Function('require','self','exports',js)(id=>id==='./conditionalDecoder'?decoder:id==='./exactShapley'?exactShapleyMod.exports:features,worker,{});
 }
 function compare(baseline,scenario){let result;worker.postMessage=value=>{result=value;};worker.onmessage({data:{model,history,baseline,scenario,minutes:360}});if(result.error)throw Error(result.error);return result.result;}
 

@@ -64,7 +64,12 @@ export async function forecastConditionalSession(session: ConditionalSession, ba
     if (!response.ok) throw Error(result.error ?? 'Medium v3 prediction unavailable.');
     const forecast = result.forecast as GlucoseForecast;
     if (forecast?.patient_id !== session.patientId || forecast.delivery !== 'server' || forecast.model_family !== 'conditional-v3' || forecast.horizons_minutes?.join(',') !== '15,30,60,240' || !Array.isArray(forecast.baseline) || !Array.isArray(forecast.scenario) || forecast.baseline.length !== 5 || forecast.scenario.length !== 5 || [...forecast.baseline,...forecast.scenario].some(p=>!Number.isFinite(p.value)||p.value<=0||!Number.isFinite(Date.parse(p.timestamp))) || !Array.isArray(result.comparison?.explanations)) throw Error('The model service returned an inconsistent forecast.');
-    return {forecast,comparison:result.comparison as ConditionalResult};
+    const shapExplanation = forecast.shap_explanation ?? result.comparison?.shap_explanation ?? result.shap_explanation ?? undefined;
+    const normalizedForecast: GlucoseForecast = shapExplanation ? { ...forecast, shap_explanation: shapExplanation } : forecast;
+    const normalizedComparison: ConditionalResult = shapExplanation
+      ? { ...(result.comparison as ConditionalResult), shap_explanation: shapExplanation }
+      : (result.comparison as ConditionalResult);
+    return {forecast:normalizedForecast,comparison:normalizedComparison};
   }
   if (!session.model || !session.history) throw Error('The browser model session is incomplete.');
   const comparison = await runConditionalComparison(session.model,session.history,baseline,scenario,360,signal);

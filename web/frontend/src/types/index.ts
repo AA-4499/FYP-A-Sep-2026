@@ -182,3 +182,22 @@ export interface QuickLogEntry {
   carbsOrMinutes: number;
   notes?: string;
 }
+
+export interface ShapFeatureAttribution {
+  rank: number;
+  feature_key: string;
+  label: string;
+  shap_value: number;
+  abs_shap_value: number;
+  direction: "positive" | "negative";
+  impact_summary: string;
+}
+
+export interface ShapExplanation {
+  method: "exact_grouped_shapley";
+  target_horizon_min: number;
+  base_value_mg_dl: number;
+  predicted_value_mg_dl: number;
+  additivity_error_mg_dl: number;
+  features: ShapFeatureAttribution[];
+}

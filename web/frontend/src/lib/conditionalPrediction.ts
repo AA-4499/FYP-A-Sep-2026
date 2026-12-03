@@ -1,8 +1,9 @@
 import manifest from './conditionalManifest.json';
+import type {ShapExplanation} from '../types';
 import type {Cohort,ConditionalModel} from './conditionalDecoder';
 import {validateConditionalModel} from './conditionalDecoder';
 import type {ConditionalHistory,Plan} from './conditionalFeatures';
-export interface ConditionalResult {baseline:number[];scenario:number[];explanations:{name:string;change:number}[];baselineFuture:number[][];scenarioFuture:number[][]}
+export interface ConditionalResult {baseline:number[];scenario:number[];explanations:{name:string;change:number}[];shap_explanation?:ShapExplanation;baselineFuture:number[][];scenarioFuture:number[][]}
 export const decoderManifest=manifest.models;
 async function loadVerifiedJson(path:string,expected:string,signal:AbortSignal){
  const response=await fetch(`${path}?sha256=${expected}`,{signal,cache:'no-store'});if(!response.ok)throw Error('A conditional model asset could not be loaded.');

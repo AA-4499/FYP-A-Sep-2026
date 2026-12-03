@@ -28,14 +28,51 @@ export interface RecommendationDraftFromEvidence {
   nonce?: number;
 }
 
+export interface KgRankedShapFeature {
+  rank: number;
+  featureKey: string;
+  label: string;
+  shapValue: number;
+  absShapValue: number;
+  direction: "positive" | "negative";
+  impactSummary: string;
+}
+
 export interface UnifiedGraphNode {
   id: string;
   label: string;
-  category: "patient" | "condition" | "monitoring" | "concept" | "care";
+  category:
+    | "patient"
+    | "condition"
+    | "monitoring"
+    | "concept"
+    | "care"
+    | "prediction_history"
+    | "prediction"
+    | "shap_positive"
+    | "shap_negative";
   kind: string;
   description: string;
   sourceRefs: string[];
   details: Array<{ label: string; value: string }>;
+  predictionSlot?: number;
+  predictionId?: string;
+  createdAt?: string;
+  predictedGlucoseMgDl?: number;
+  baseValueMgDl?: number;
+  horizonMin?: number;
+  engine?: string;
+  eventSummary?: string;
+  isLegacyAblation?: boolean;
+  rankedFeatures?: KgRankedShapFeature[];
+  rank?: number;
+  featureKey?: string;
+  featureLabel?: string;
+  shapValue?: number;
+  absShapValue?: number;
+  direction?: "positive" | "negative";
+  parentPredictionId?: string;
+  impactSummary?: string;
 }
 
 export interface UnifiedGraphEdge {
@@ -46,6 +83,10 @@ export interface UnifiedGraphEdge {
   status: string;
   sourceRefs: string[];
   evidenceNote: string;
+  polarity?: "positive" | "negative";
+  rank?: number;
+  shapValue?: number;
+  absShapValue?: number;
 }
 
 export interface Neo4jPatientGraphPayload {
@@ -91,6 +132,7 @@ interface PatientKnowledgeGraphPanelProps {
   isExtended?: boolean;
   onToggleExtend?: () => void;
   onDraftRecommendation?: (draft: RecommendationDraftFromEvidence) => void;
+  refreshTrigger?: number | string;
 }
 
 function textValue(value: unknown, fallback = "Not recorded"): string {
@@ -99,16 +141,37 @@ function textValue(value: unknown, fallback = "Not recorded"): string {
   return String(value);
 }
 
+function optionalNumber(value: unknown): number | undefined {
+  return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+
+function optionalString(value: unknown): string | undefined {
+  return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+function formatIsoTimestamp(value: string | undefined): string {
+  if (!value) return "Not recorded";
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return value;
+  return new Date(parsed).toLocaleString();
+}
+
 function roundMetric(value: number): number {
   return Number(value.toFixed(1));
 }
 
-function classifyConceptCategory(
+export function classifyConceptCategory(
   name: string,
   rawCategory: string,
   kind: string,
+  direction?: string,
 ): UnifiedGraphNode["category"] {
   const k = kind.toLowerCase();
+  const rawCat = rawCategory.toLowerCase();
+  if (rawCat === "prediction_history" || k === "predictionhistory") return "prediction_history";
+  if (rawCat === "prediction" || k === "predictionresult") return "prediction";
+  if (rawCat === "shap_positive" || (k === "shapfeature" && direction === "positive")) return "shap_positive";
+  if (rawCat === "shap_negative" || (k === "shapfeature" && direction === "negative")) return "shap_negative";
   if (k === "patient" || k === "patient record") return "patient";
   if (k === "condition") return "condition";
   if (k === "recorded information" || k === "biomarker") return "monitoring";
@@ -117,6 +180,71 @@ function classifyConceptCategory(
   if (/disease|condition|complication|diabetes|hypoglyc|hyperglyc|crisis/.test(combined)) return "condition";
   if (/monitor|metric|measurement|hba1c|glucose|cgm|cbg|indicator|egfr|bmi/.test(combined)) return "monitoring";
   return "concept";
+}
+
+export const PREDICTION_GRAPH_CATEGORIES = new Set<UnifiedGraphNode["category"]>([
+  "prediction_history",
+  "prediction",
+  "shap_positive",
+  "shap_negative",
+]);
+
+export function filterUnifiedGraphNodes(
+  nodes: UnifiedGraphNode[],
+  selectedCategory: string,
+): UnifiedGraphNode[] {
+  if (selectedCategory === "all") return nodes;
+  if (selectedCategory === "predictions") {
+    return nodes.filter(
+      (n) => n.category === "patient" || PREDICTION_GRAPH_CATEGORIES.has(n.category),
+    );
+  }
+  return nodes.filter((n) => n.category === "patient" || n.category === selectedCategory);
+}
+
+export function filterUnifiedGraphEdges(
+  edges: UnifiedGraphEdge[],
+  visibleNodes: UnifiedGraphNode[],
+): UnifiedGraphEdge[] {
+  const visibleIds = new Set(visibleNodes.map((n) => n.id));
+  return edges.filter((e) => visibleIds.has(e.source) && visibleIds.has(e.target));
+}
+
+export function buildCytoscapeElements(
+  nodes: UnifiedGraphNode[],
+  edges: UnifiedGraphEdge[],
+): ElementDefinition[] {
+  return [
+    ...nodes.map((node) => ({
+      data: {
+        id: node.id,
+        label: node.label,
+        category: node.category,
+        kind: node.kind,
+        ...(node.predictionSlot !== undefined ? { predictionSlot: node.predictionSlot } : {}),
+        ...(node.predictionId !== undefined ? { predictionId: node.predictionId } : {}),
+        ...(node.rank !== undefined ? { rank: node.rank } : {}),
+        ...(node.direction !== undefined ? { direction: node.direction } : {}),
+        ...(node.shapValue !== undefined ? { shapValue: node.shapValue } : {}),
+        ...(node.absShapValue !== undefined ? { absShapValue: node.absShapValue } : {}),
+        ...(node.parentPredictionId !== undefined ? { parentPredictionId: node.parentPredictionId } : {}),
+        ...(node.isLegacyAblation !== undefined ? { isLegacyAblation: node.isLegacyAblation } : {}),
+      },
+    })),
+    ...edges.map((edge) => ({
+      data: {
+        id: edge.id,
+        source: edge.source,
+        target: edge.target,
+        label: edge.label,
+        status: edge.status,
+        ...(edge.polarity !== undefined ? { polarity: edge.polarity } : {}),
+        ...(edge.rank !== undefined ? { rank: edge.rank } : {}),
+        ...(edge.shapValue !== undefined ? { shapValue: edge.shapValue } : {}),
+        ...(edge.absShapValue !== undefined ? { absShapValue: edge.absShapValue } : {}),
+      },
+    })),
+  ];
 }
 
 export function buildPatientMetricsSummary(
@@ -246,24 +374,96 @@ export function composeUnifiedPatientGraph(
       const label = textValue(data.label, "Unnamed node");
       const kind = textValue(data.kind, "MedicalConcept");
       const rawCategory = textValue(data.category, kind);
+      const direction =
+        data.direction === "positive" || data.direction === "negative"
+          ? data.direction
+          : undefined;
+      const category = classifyConceptCategory(label, rawCategory, kind, direction);
       const refs = Array.isArray(data.sourceRefs) ? data.sourceRefs.map(String).filter(Boolean) : [];
+      const rankedFeatures: KgRankedShapFeature[] | undefined = Array.isArray(data.rankedFeatures)
+        ? data.rankedFeatures
+            .filter((item): item is Record<string, unknown> => Boolean(item && typeof item === "object"))
+            .map((item, idx) => {
+              const shapValue = optionalNumber(item.shapValue) ?? 0;
+              const absShapValue = optionalNumber(item.absShapValue) ?? Math.abs(shapValue);
+              const itemDirection: "positive" | "negative" =
+                item.direction === "positive" || item.direction === "negative"
+                  ? item.direction
+                  : shapValue >= 0
+                  ? "positive"
+                  : "negative";
+              return {
+                rank: optionalNumber(item.rank) ?? idx + 1,
+                featureKey: textValue(item.featureKey, `feature_${idx + 1}`),
+                label: textValue(item.label, textValue(item.featureKey, `Feature ${idx + 1}`)),
+                shapValue,
+                absShapValue,
+                direction: itemDirection,
+                impactSummary: textValue(item.impactSummary, ""),
+              };
+            })
+        : undefined;
+
+      const predictionSlot = optionalNumber(data.predictionSlot);
+      const predictionId = optionalString(data.predictionId);
+      const createdAt = optionalString(data.createdAt);
+      const predictedGlucoseMgDl = optionalNumber(data.predictedGlucoseMgDl);
+      const baseValueMgDl = optionalNumber(data.baseValueMgDl);
+      const horizonMin = optionalNumber(data.horizonMin);
+      const engine = optionalString(data.engine);
+      const eventSummary = optionalString(data.eventSummary);
+      const isLegacyAblation = typeof data.isLegacyAblation === "boolean" ? data.isLegacyAblation : undefined;
+      const rank = optionalNumber(data.rank);
+      const featureKey = optionalString(data.featureKey);
+      const featureLabel = optionalString(data.featureLabel);
+      const shapValue = optionalNumber(data.shapValue);
+      const absShapValue = optionalNumber(data.absShapValue);
+      const parentPredictionId = optionalString(data.parentPredictionId);
+      const impactSummary = optionalString(data.impactSummary);
+
+      const defaultDescription =
+        kind === "Condition"
+          ? "Recorded in the selected patient's Supabase summary."
+          : category === "prediction_history"
+          ? "Recent saved Digital Twin predictions for this patient."
+          : category === "prediction"
+          ? "Saved Digital Twin glucose forecast with feature attributions."
+          : category === "shap_positive" || category === "shap_negative"
+          ? impactSummary || "SHAP feature attribution for saved forecast."
+          : "Reusable MedicalConcept from Neo4j Aura.";
+
+      const details: Array<{ label: string; value: string }> = [
+        { label: "Type", value: kind },
+        { label: "Category", value: rawCategory },
+        ...(refs.length ? [{ label: "Citations", value: refs.join(", ") }] : []),
+      ];
+
       nodesById.set(rawId, {
         id: rawId,
         label,
-        category: classifyConceptCategory(label, rawCategory, kind),
+        category,
         kind,
-        description: textValue(
-          data.description,
-          kind === "Condition"
-            ? "Recorded in the selected patient's Supabase summary."
-            : "Reusable MedicalConcept from Neo4j Aura.",
-        ),
+        description: textValue(data.description, defaultDescription),
         sourceRefs: refs,
-        details: [
-          { label: "Type", value: kind },
-          { label: "Category", value: rawCategory },
-          ...(refs.length ? [{ label: "Citations", value: refs.join(", ") }] : []),
-        ],
+        details,
+        ...(predictionSlot !== undefined ? { predictionSlot } : {}),
+        ...(predictionId !== undefined ? { predictionId } : {}),
+        ...(createdAt !== undefined ? { createdAt } : {}),
+        ...(predictedGlucoseMgDl !== undefined ? { predictedGlucoseMgDl } : {}),
+        ...(baseValueMgDl !== undefined ? { baseValueMgDl } : {}),
+        ...(horizonMin !== undefined ? { horizonMin } : {}),
+        ...(engine !== undefined ? { engine } : {}),
+        ...(eventSummary !== undefined ? { eventSummary } : {}),
+        ...(isLegacyAblation !== undefined ? { isLegacyAblation } : {}),
+        ...(rankedFeatures !== undefined ? { rankedFeatures } : {}),
+        ...(rank !== undefined ? { rank } : {}),
+        ...(featureKey !== undefined ? { featureKey } : {}),
+        ...(featureLabel !== undefined ? { featureLabel } : {}),
+        ...(shapValue !== undefined ? { shapValue } : {}),
+        ...(absShapValue !== undefined ? { absShapValue } : {}),
+        ...(direction !== undefined ? { direction } : {}),
+        ...(parentPredictionId !== undefined ? { parentPredictionId } : {}),
+        ...(impactSummary !== undefined ? { impactSummary } : {}),
       });
     }
 
@@ -277,14 +477,30 @@ export function composeUnifiedPatientGraph(
       if (!nodesById.has(resolvedSource) || !nodesById.has(resolvedTarget)) continue;
       const edgeId = textValue(data.id, `neo4j-edge-${idx}`);
       const refs = Array.isArray(data.sourceRefs) ? data.sourceRefs.map(String).filter(Boolean) : [];
+      const status = textValue(data.evidenceStatus, textValue(data.status, "recorded"));
+      const polarity: "positive" | "negative" | undefined =
+        data.polarity === "positive" || data.polarity === "negative"
+          ? data.polarity
+          : status === "shap_positive"
+          ? "positive"
+          : status === "shap_negative"
+          ? "negative"
+          : undefined;
+      const rank = optionalNumber(data.rank);
+      const shapValue = optionalNumber(data.shapValue);
+      const absShapValue = optionalNumber(data.absShapValue);
       edgesById.set(edgeId, {
         id: edgeId,
         source: resolvedSource,
         target: resolvedTarget,
         label: textValue(data.label, "related to"),
-        status: textValue(data.evidenceStatus, textValue(data.status, "recorded")),
+        status,
         sourceRefs: refs,
         evidenceNote: textValue(data.evidenceNote, ""),
+        ...(polarity !== undefined ? { polarity } : {}),
+        ...(rank !== undefined ? { rank } : {}),
+        ...(shapValue !== undefined ? { shapValue } : {}),
+        ...(absShapValue !== undefined ? { absShapValue } : {}),
       });
     }
   } else {
@@ -451,6 +667,7 @@ export function PatientKnowledgeGraphPanel({
   isExtended = false,
   onToggleExtend,
   onDraftRecommendation,
+  refreshTrigger,
 }: PatientKnowledgeGraphPanelProps) {
   const effectivePatientId = patientId || patient?.id || "";
   const [neo4jGraph, setNeo4jGraph] = useState<Neo4jPatientGraphPayload | null>(null);
@@ -465,13 +682,20 @@ export function PatientKnowledgeGraphPanel({
 
   const cyContainerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<Core | null>(null);
+  const prevPatientContextRef = useRef<string>("");
 
   useEffect(() => {
-    setNeo4jGraph(null);
+    const contextKey = `${effectivePatientId}::${patient?.id ?? ""}::${viewerRole}`;
+    const contextChanged = prevPatientContextRef.current !== contextKey;
+    prevPatientContextRef.current = contextKey;
+
+    if (contextChanged) {
+      setNeo4jGraph(null);
+      setAnalysis(null);
+      setAnalysisError("");
+      setSelectedNodeId("");
+    }
     setGraphError("");
-    setAnalysis(null);
-    setAnalysisError("");
-    setSelectedNodeId("");
     if (!effectivePatientId || !patient || patient.id !== effectivePatientId) return undefined;
 
     const controller = new AbortController();
@@ -505,7 +729,7 @@ export function PatientKnowledgeGraphPanel({
       active = false;
       controller.abort();
     };
-  }, [effectivePatientId, patient?.id, refreshSeq, viewerRole]);
+  }, [effectivePatientId, patient?.id, refreshSeq, refreshTrigger, viewerRole]);
 
   const metricsSummary = useMemo(
     () => buildPatientMetricsSummary(patient, effectivePatientId),
@@ -517,17 +741,14 @@ export function PatientKnowledgeGraphPanel({
     [patient, neo4jGraph, effectivePatientId],
   );
 
-  const filteredNodes = useMemo(() => {
-    if (selectedCategory === "all") return unifiedGraph.nodes;
-    return unifiedGraph.nodes.filter(
-      (n) => n.category === "patient" || n.category === selectedCategory,
-    );
-  }, [unifiedGraph.nodes, selectedCategory]);
+  const filteredNodes = useMemo(
+    () => filterUnifiedGraphNodes(unifiedGraph.nodes, selectedCategory),
+    [unifiedGraph.nodes, selectedCategory],
+  );
 
-  const visibleNodeIds = useMemo(() => new Set(filteredNodes.map((n) => n.id)), [filteredNodes]);
   const visibleEdges = useMemo(
-    () => unifiedGraph.edges.filter((e) => visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)),
-    [unifiedGraph.edges, visibleNodeIds],
+    () => filterUnifiedGraphEdges(unifiedGraph.edges, filteredNodes),
+    [unifiedGraph.edges, filteredNodes],
   );
 
   const selectedNode = useMemo(
@@ -555,25 +776,7 @@ export function PatientKnowledgeGraphPanel({
 
   useEffect(() => {
     if (!cyContainerRef.current) return undefined;
-    const elements: ElementDefinition[] = [
-      ...filteredNodes.map((node) => ({
-        data: {
-          id: node.id,
-          label: node.label,
-          category: node.category,
-          kind: node.kind,
-        },
-      })),
-      ...visibleEdges.map((edge) => ({
-        data: {
-          id: edge.id,
-          source: edge.source,
-          target: edge.target,
-          label: edge.label,
-          status: edge.status,
-        },
-      })),
-    ];
+    const elements: ElementDefinition[] = buildCytoscapeElements(filteredNodes, visibleEdges);
 
     const cy = cytoscape({
       container: cyContainerRef.current,
@@ -635,6 +838,39 @@ export function PatientKnowledgeGraphPanel({
           },
         },
         {
+          selector: 'node[category = "prediction_history"]',
+          style: {
+            "background-color": "#eef2ff",
+            "border-color": "#6366f1",
+            color: "#312e81",
+          },
+        },
+        {
+          selector: 'node[category = "prediction"]',
+          style: {
+            "background-color": "#eff6ff",
+            "border-color": "#3b82f6",
+            color: "#1e3a8a",
+            "font-weight": 700,
+          },
+        },
+        {
+          selector: 'node[category = "shap_positive"]',
+          style: {
+            "background-color": "#fef2f2",
+            "border-color": "#ef4444",
+            color: "#991b1b",
+          },
+        },
+        {
+          selector: 'node[category = "shap_negative"]',
+          style: {
+            "background-color": "#ecfdf5",
+            "border-color": "#10b981",
+            color: "#065f46",
+          },
+        },
+        {
           selector: "node.is-selected",
           style: {
             "border-color": "#0d9488",
@@ -676,6 +912,24 @@ export function PatientKnowledgeGraphPanel({
             "line-style": "dashed",
             "line-color": "#f59e0b",
             "target-arrow-color": "#f59e0b",
+          },
+        },
+        {
+          selector: 'edge[polarity = "positive"]',
+          style: {
+            "line-style": "solid",
+            "line-color": "#ef4444",
+            "target-arrow-color": "#ef4444",
+            width: 2,
+          },
+        },
+        {
+          selector: 'edge[polarity = "negative"]',
+          style: {
+            "line-style": "dashed",
+            "line-color": "#10b981",
+            "target-arrow-color": "#10b981",
+            width: 2,
           },
         },
       ],
@@ -848,6 +1102,7 @@ export function PatientKnowledgeGraphPanel({
           { id: "condition", label: "Conditions" },
           { id: "monitoring", label: "Biomarkers" },
           { id: "concept", label: "Ontology Concepts" },
+          { id: "predictions", label: "Predictions & SHAP" },
         ].map((chip) => (
           <button
             key={chip.id}
@@ -892,6 +1147,14 @@ export function PatientKnowledgeGraphPanel({
                     ? "bg-cyan-500"
                     : selectedNode.category === "care"
                     ? "bg-emerald-500"
+                    : selectedNode.category === "prediction_history"
+                    ? "bg-indigo-500"
+                    : selectedNode.category === "prediction"
+                    ? "bg-blue-500"
+                    : selectedNode.category === "shap_positive"
+                    ? "bg-rose-500"
+                    : selectedNode.category === "shap_negative"
+                    ? "bg-emerald-500"
                     : "bg-purple-500"
                 }`}
               />
@@ -904,7 +1167,161 @@ export function PatientKnowledgeGraphPanel({
 
           <p className="mt-1.5 text-xs leading-relaxed text-slate-600">{selectedNode.description}</p>
 
-          {selectedNode.details.length > 0 && (
+          {selectedNode.category === "prediction" && (
+            <div className="mt-2.5 space-y-2.5 border-t border-slate-200/70 pt-2.5" data-testid="prediction-node-inspector">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedNode.isLegacyAblation && (
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    Legacy ablation
+                  </span>
+                )}
+                {selectedNode.engine && (
+                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
+                    {selectedNode.engine}
+                  </span>
+                )}
+              </div>
+
+              <dl className="grid grid-cols-2 gap-1.5 text-xs">
+                {selectedNode.predictedGlucoseMgDl !== undefined && (
+                  <div>
+                    <dt className="text-slate-400">Predicted glucose</dt>
+                    <dd className="font-bold text-blue-900">
+                      {`${selectedNode.predictedGlucoseMgDl.toFixed(1)} mg/dL`}
+                    </dd>
+                  </div>
+                )}
+                {selectedNode.baseValueMgDl !== undefined && (
+                  <div>
+                    <dt className="text-slate-400">Base value</dt>
+                    <dd className="font-semibold text-slate-700">
+                      {`${selectedNode.baseValueMgDl.toFixed(1)} mg/dL`}
+                    </dd>
+                  </div>
+                )}
+                {selectedNode.horizonMin !== undefined && (
+                  <div>
+                    <dt className="text-slate-400">Horizon</dt>
+                    <dd className="font-semibold text-slate-700">{`+${selectedNode.horizonMin} min`}</dd>
+                  </div>
+                )}
+                {selectedNode.createdAt && (
+                  <div>
+                    <dt className="text-slate-400">Saved at</dt>
+                    <dd className="font-semibold text-slate-700 truncate">
+                      {formatIsoTimestamp(selectedNode.createdAt)}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+
+              {selectedNode.eventSummary && (
+                <p className="rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] leading-4 text-slate-600 border border-slate-200/70 whitespace-pre-line">
+                  {selectedNode.eventSummary}
+                </p>
+              )}
+
+              {selectedNode.rankedFeatures && selectedNode.rankedFeatures.length > 0 && (() => {
+                const sorted = [...selectedNode.rankedFeatures].sort((a, b) => a.rank - b.rank);
+                const maxAbs = Math.max(...sorted.map((f) => f.absShapValue), 0.01);
+                return (
+                  <div className="space-y-1.5 border-t border-slate-200/70 pt-2">
+                    <p className="text-[11px] font-bold text-slate-800">Ranked SHAP Feature Impact</p>
+                    <ul className="space-y-1.5">
+                      {sorted.map((feat) => {
+                        const positive = feat.direction === "positive";
+                        const widthPct = Math.min(
+                          100,
+                          Math.max(feat.absShapValue > 0.01 ? 5 : 0, (feat.absShapValue / maxAbs) * 100),
+                        );
+                        return (
+                          <li key={feat.featureKey} className="space-y-0.5">
+                            <div className="flex items-center justify-between gap-2 text-[11px]">
+                              <span className="min-w-0 truncate font-medium text-slate-700">
+                                <span className="mr-1 text-slate-400">#{feat.rank}</span>
+                                {feat.label}
+                              </span>
+                              <span
+                                className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${
+                                  positive
+                                    ? "border-rose-200 bg-rose-50 text-rose-700"
+                                    : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                                }`}
+                              >
+                                {`${feat.shapValue >= 0 ? "+" : ""}${feat.shapValue.toFixed(1)} mg/dL`}
+                              </span>
+                            </div>
+                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70">
+                              <div
+                                className={`h-full rounded-full ${positive ? "bg-rose-500" : "bg-emerald-500"}`}
+                                style={{ width: `${widthPct}%` }}
+                              />
+                            </div>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+                );
+              })()}
+            </div>
+          )}
+
+          {(selectedNode.category === "shap_positive" || selectedNode.category === "shap_negative") && (
+            <div className="mt-2.5 space-y-2 border-t border-slate-200/70 pt-2.5" data-testid="shap-node-inspector">
+              <div className="flex flex-wrap items-center gap-1.5">
+                {selectedNode.rank !== undefined && (
+                  <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                    Rank #{selectedNode.rank}
+                  </span>
+                )}
+                <span
+                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                    selectedNode.category === "shap_positive"
+                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  }`}
+                >
+                  {selectedNode.category === "shap_positive"
+                    ? "Raises predicted glucose"
+                    : "Lowers predicted glucose"}
+                </span>
+                {selectedNode.isLegacyAblation && (
+                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                    Legacy ablation
+                  </span>
+                )}
+              </div>
+
+              <dl className="grid grid-cols-2 gap-1.5 text-xs">
+                {selectedNode.shapValue !== undefined && (
+                  <div>
+                    <dt className="text-slate-400">SHAP impact</dt>
+                    <dd
+                      className={`font-bold ${
+                        selectedNode.shapValue >= 0 ? "text-rose-700" : "text-emerald-700"
+                      }`}
+                    >
+                      {`${selectedNode.shapValue >= 0 ? "+" : ""}${selectedNode.shapValue.toFixed(1)} mg/dL`}
+                    </dd>
+                  </div>
+                )}
+                {selectedNode.parentPredictionId && (
+                  <div>
+                    <dt className="text-slate-400">Parent prediction</dt>
+                    <dd className="font-semibold text-slate-700 truncate">
+                      {selectedNode.parentPredictionId}
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            </div>
+          )}
+
+          {selectedNode.category !== "prediction" &&
+            selectedNode.category !== "shap_positive" &&
+            selectedNode.category !== "shap_negative" &&
+            selectedNode.details.length > 0 && (
             <dl className="mt-2.5 grid grid-cols-2 gap-1.5 border-t border-slate-200/70 pt-2 text-xs">
               {selectedNode.details.map((detail) => (
                 <div key={detail.label} className="min-w-0">
@@ -1028,7 +1445,7 @@ export function PatientKnowledgeGraphPanel({
       )}
 
       {/* Legend */}
-      <div className="flex flex-wrap items-center justify-between gap-1.5 pt-1 text-xs text-slate-500">
+      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 pt-1 text-xs text-slate-500">
         <span className="flex items-center gap-1">
           <span className="h-2 w-2 rounded-full bg-teal-600" /> Patient
         </span>
@@ -1040,6 +1457,15 @@ export function PatientKnowledgeGraphPanel({
         </span>
         <span className="flex items-center gap-1">
           <span className="h-2 w-2 rounded-full bg-purple-500" /> Ontology
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-blue-500" /> Prediction
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-rose-500" /> SHAP + Raises
+        </span>
+        <span className="flex items-center gap-1">
+          <span className="h-2 w-2 rounded-full bg-emerald-500" /> SHAP &minus; Lowers
         </span>
       </div>
     </div>

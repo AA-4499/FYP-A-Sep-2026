@@ -56,7 +56,7 @@ export function ConditionalSimulatorPanel({patient, allowInsulin = false, initia
         const loaded = await loadConditionalSession(patient, source, abort.signal, engine);
         const output = await forecastConditionalSession(loaded, emptyConditionalPlan, emptyConditionalPlan, abort.signal);
         if (abort.signal.aborted) return;
-        setSession(loaded); setBaseline(output.forecast); setForecast(output.forecast); setSnapshot(crypto.randomUUID());
+        setSession(loaded); setBaseline(output.forecast); setForecast(output.forecast); setExplanations(output.comparison.explanations ?? []); setSnapshot(crypto.randomUUID());
       } catch (failure) { if (!abort.signal.aborted) setError(failure instanceof Error ? failure.message : 'Forecast unavailable.'); }
       finally { if (!abort.signal.aborted) setBusy(false); }
     })();
@@ -100,7 +100,10 @@ export function ConditionalSimulatorPanel({patient, allowInsulin = false, initia
       const events = schedule.map(row => `${row.at} source clock | ${row.description} | ${row.kind === 'meal' ? `${row.amount} g food; ${row.carbohydrate} g total carbohydrate${row.protein?.trim()?`; protein ${row.protein} g; fat ${row.fat} g; fiber ${row.fiber} g`:''}` : row.kind==='activity'?`${row.amount} min; ${row.met} MET; ${(Number(row.amount)*Number(row.met)).toFixed(1)} MET-min; activity reference ${row.activityId}` : `${row.amount} U ${row.insulinFormulation} bolus`}`).join('\n');
       await savePrediction({id:snapshot,patient_id:patient.id,engine:'gru',model_sha256:current.model_sha256,output:{...current,result_label:resultLabel.trim()||undefined},scenario:null,
         event_summary:events ? `Baseline: no added future events.\nChanged plan:\n${events}\nOther future intake/exposure is unknown.` : 'Baseline only: no added future events; unrecorded intake and insulin remain unknown.'});
-      if (resultRevision.current === savedRevision) setNotice('Saved to prediction history with model version and complete event inputs.');
+      if (resultRevision.current === savedRevision) {
+        setNotice('Saved to prediction history with model version and complete event inputs.');
+        onForecastUpdate?.(current, new Date().toISOString());
+      }
     } catch (failure) {if (resultRevision.current === savedRevision) setSaveError(failure instanceof Error ? failure.message : 'Unable to save.');}
     finally {setSaving(false);}
   }
@@ -140,6 +143,52 @@ export function ConditionalSimulatorPanel({patient, allowInsulin = false, initia
           <div className="flex flex-wrap items-start justify-between gap-3"><div><h2 className="text-base font-semibold tracking-tight text-black sm:text-lg">Glucose prediction</h2><p className="mt-1 text-xs leading-5 text-slate-500">{integrated?'One v3 decoder combines the same history with scheduled food, bolus IOB, meal composition and physical activity.':'Both curves use the same history and trained decoder. The changed plan recalculates future bolus IOB.'}</p></div><div className="flex gap-2"><button type="button" disabled={!current||busy} onClick={download} className="rounded-lg border border-slate-200 p-2 disabled:opacity-40" aria-label="Download prediction CSV"><Download size={16}/></button><button type="button" onClick={()=>void save()} disabled={!current||busy||saving||dirty||!!notice} className="rounded-xl bg-teal-700 px-3 py-2 text-xs font-semibold text-white disabled:opacity-40">{saving?'Saving…':notice?'Saved':'Save to prediction history'}</button></div></div>
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3"><span className="rounded-full bg-slate-50 px-2.5 py-1 text-xs font-semibold text-black">CGM &middot; mg/dL</span><div className="flex gap-1 rounded-xl bg-slate-50 p-1" role="group" aria-label="Chart time window">{[false,true].map(history=><button key={String(history)} type="button" aria-pressed={showHistory===history} onClick={()=>setShowHistory(history)} className={`rounded-lg px-3 py-2 text-xs font-medium ${showHistory===history?'bg-white text-black shadow-sm':'text-slate-600'}`}>{history?'History + forecast':'Forecast only'}</button>)}</div></div>
           <PredictionChart markSamples clockLabel="source clock" forecastStart={showHistory?current?.forecast_start:undefined} loading={busy} events={current?.scenario_enabled?schedule.map(row=>({id:row.id,kind:row.kind,at:row.at,label:row.kind==='meal'?`Meal: ${row.description} (${row.carbohydrate} g carbs)`:row.kind==='insulin'?`Insulin: ${row.amount} U`:row.kind==='activity'?`Activity: ${row.description} (${row.amount} min)`:row.description,shortLabel:row.kind==='meal'?'Food':row.kind==='insulin'?`Insulin ${row.amount}U`:row.kind==='activity'?`Activity ${row.amount}m`:row.kind,durationMinutes:row.kind==='activity'?Number(row.amount)||undefined:undefined})):[]} series={[...(showHistory?[{key:'observed',label:'Observed CGM',color:'#64748b',points:current?.observed??[]}]:[]),{key:'baseline',label:'Baseline estimate',color:'#2563eb',points:current?sampleForecast(current.baseline,current.forecast_start,interval):[]},...(current?.scenario_enabled?[{key:'scenario',label:'What-if estimate',color:'#7c3aed',points:sampleForecast(current.scenario,current.forecast_start,interval)}]:[])]}/>
+          {!busy&&!dirty&&current?.shap_explanation&&current.shap_explanation.features.length>0&&(()=>{
+            const shap=current.shap_explanation!;
+            const maxAbs=Math.max(...shap.features.map(f=>f.abs_shap_value),0.01);
+            return <div className="mt-5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4" data-testid="shap-attributions">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <h3 className="text-xs font-semibold text-slate-900">Feature attributions (Exact Grouped SHAP)</h3>
+                  <span className="rounded-full bg-indigo-50 px-2 py-0.5 text-[11px] font-semibold text-indigo-800">+{shap.target_horizon_min} min</span>
+                </div>
+                <p className="text-xs font-medium text-slate-600">Base {shap.base_value_mg_dl.toFixed(1)} &rarr; Predicted {shap.predicted_value_mg_dl.toFixed(1)} mg/dL</p>
+              </div>
+              <ul className="mt-3 space-y-2">
+                {shap.features.map(feature=>{
+                  const positive=feature.direction==='positive';
+                  const widthPct=Math.min(100,Math.max(feature.abs_shap_value>0.01?4:0,(feature.abs_shap_value/maxAbs)*100));
+                  const signed=`${feature.shap_value>=0?'+':''}${feature.shap_value.toFixed(1)} mg/dL`;
+                  return <li key={feature.feature_key} className="space-y-1">
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="min-w-0 truncate font-medium text-slate-700"><span className="mr-1.5 text-slate-400">#{feature.rank}</span>{feature.label}</span>
+                      <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${positive?'border-rose-200 bg-rose-50 text-rose-700':'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>{signed}</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70">
+                      <div className={`h-full rounded-full ${positive?'bg-rose-500':'bg-emerald-500'}`} style={{width:`${widthPct}%`}}/>
+                    </div>
+                  </li>;
+                })}
+              </ul>
+            </div>;
+          })()}
+          {!busy&&!dirty&&!current?.shap_explanation&&explanations.length>0&&(
+            <div className="mt-5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-4" data-testid="shap-attributions">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h3 className="text-xs font-semibold text-slate-900">Feature sensitivity (Legacy grouped ablation)</h3>
+                <span className="rounded-full bg-slate-200/70 px-2 py-0.5 text-[11px] font-medium text-slate-600">+360 min</span>
+              </div>
+              <ul className="mt-3 space-y-1.5">
+                {explanations.map(item=>{
+                  const positive=item.change>=0;
+                  return <li key={item.name} className="flex items-center justify-between gap-2 text-xs">
+                    <span className="min-w-0 truncate text-slate-700">{item.name}</span>
+                    <span className={`shrink-0 rounded-full border px-2 py-0.5 text-[11px] font-semibold ${positive?'border-rose-200 bg-rose-50 text-rose-700':'border-emerald-200 bg-emerald-50 text-emerald-700'}`}>{positive?'+':''}{item.change.toFixed(1)} mg/dL</span>
+                  </li>;
+                })}
+              </ul>
+            </div>
+          )}
           <details className="mt-5 rounded-xl bg-slate-50 p-4 text-xs leading-6" data-testid="range-explanation"><summary className="cursor-pointer font-semibold">Forecast explanation &amp; limitations</summary><p className="mt-3">The decoder directly predicts each 15-minute step through six hours. The 30/60-minute views select those outputs; no missing horizons are interpolated. Both plans use the same recorded history. Unrecorded events remain unknown. No calibrated uncertainty band or causal treatment effect is available.</p></details>
           {dirty&&<p role="status" className="mt-3 rounded-xl bg-blue-50 p-3 text-xs text-blue-900">Draft events are not applied. The chart shows the baseline until you run the what-if simulation.</p>}
           {busy&&<p role="status" className="mt-3 text-sm text-teal-700">{engine==='server'?'Contacting Render PyTorch server (may take ~30s if waking from sleep)…':session?'Running the v3 decoder for both plans…':'Loading authorized history and verified model…'}</p>}

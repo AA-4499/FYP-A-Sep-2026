@@ -16,6 +16,7 @@ from models.training.local_v3_inputs import engineer_record, FOOD_PATH
 from models.training.predict_chronological import build_future_schedule
 from models.training.train_chronological import ChronologicalForecast
 from models.training.supabase_io import supabase_config, supabase_headers
+from .gru_shap_service import compute_medium_v3_shap
 
 ROOT = Path(__file__).resolve().parents[3]
 REGISTRY = ROOT / 'models/registry/local_v3_medium.json'
@@ -98,7 +99,7 @@ def load_predictor(registry_text):
     return registry, saved, model
 
 
-def predict_comparison(record, baseline, scenario, saved, model):
+def predict_medium_v3(record, baseline, scenario, saved, model):
     x = record['dynamic'][-24:]; static = record['static']; scalers = {k:np.asarray(v) for k,v in saved['scalers'].items()}
     origin = pd.Timestamp(record['times'][-1]); start = pd.Timestamp(record['times'][0])
     doses = [{'timestamp':pd.Timestamp(t), 'units':amount, 'formulation':'rapid' if curve[0] == 360 else 'regular'} for t,amount,curve in record['doses'] if pd.Timestamp(t) <= origin]
@@ -123,9 +124,34 @@ def predict_comparison(record, baseline, scenario, saved, model):
         if future_indices:
             f[:,future_indices] = scalers['future_mean'][future_indices]
         explanations.append({'name':name,'change':float(changed[-1]-predict(h,f)[-1])})
+    future_no_bolus = None
     for kind, name in [('meal','Planned carbohydrate (removed and rerun)'),('bolus','Planned bolus (removed; IOB recalculated)')]:
-        explanations.append({'name':name,'change':float(changed[-1]-predict(x,future([e for e in scenario if e['kind'] != kind]))[-1])})
-    return base, changed, explanations
+        filtered_future = future([e for e in scenario if e['kind'] != kind])
+        if kind == 'bolus':
+            future_no_bolus = filtered_future
+        explanations.append({'name':name,'change':float(changed[-1]-predict(x,filtered_future)[-1])})
+    horizons = saved.get('horizons_minutes') or [15, 30, 60, 240]
+    shap_explanation = compute_medium_v3_shap(
+        model,
+        x,
+        static,
+        changed_future,
+        scalers,
+        target_horizon_min=int(horizons[-1]),
+        horizon_index=-1,
+        future_no_bolus_raw=future_no_bolus,
+    )
+    return {
+        'baseline': base,
+        'scenario': changed,
+        'explanations': explanations,
+        'shap_explanation': shap_explanation,
+    }
+
+
+def predict_comparison(record, baseline, scenario, saved, model):
+    result = predict_medium_v3(record, baseline, scenario, saved, model)
+    return result['baseline'], result['scenario'], result['explanations']
 
 
 def forecast_patient(patient_id, payload, role, token):
@@ -150,10 +176,14 @@ def forecast_patient(patient_id, payload, role, token):
     if len(history) != 24 or not np.isfinite(history).all() or not np.all(abs(times[-23:] - times[-24:-1] - pd.Timedelta(minutes=15)) <= pd.Timedelta(seconds=1)):
         raise ValueError('24 consecutive valid CGM readings at 15-minute intervals are required. Missing readings are not interpolated.')
     registry,saved,model = load_predictor(REGISTRY.read_text(encoding='utf-8'))
-    base,changed,explanations = predict_comparison(record,baseline,scenario,saved,model)
+    prediction_result = predict_medium_v3(record,baseline,scenario,saved,model)
+    base = prediction_result['baseline']
+    changed = prediction_result['scenario']
+    explanations = prediction_result['explanations']
+    shap_explanation = prediction_result['shap_explanation']
     origin = times[-1]; anchor = {'timestamp':origin.isoformat()+'Z','value':float(history[-1,0])}
     def points(values):
         return [anchor]+[{'timestamp':(origin+pd.Timedelta(minutes=h)).isoformat()+'Z','value':float(v)} for h,v in zip(saved['horizons_minutes'],values)]
     recent = record['dynamic'][times > origin-pd.Timedelta(hours=6)]
-    forecast = {'patient_id':patient_id,'record_id':patient_id,'source':source,'horizon_hours':4,'model_family':'conditional-v3', 'model_version':registry['version'],'model_sha256':registry['checkpoint_sha256'],'model_evaluation':registry['evaluation'], 'delivery':'server','generated_at':datetime.now(timezone.utc).isoformat(),'horizons_minutes':saved['horizons_minutes'], 'sequence_length':24,'forecast_start':anchor['timestamp'],'latest_glucose':anchor['value'], 'baseline_end':float(base[-1]),'scenario_end':float(changed[-1]),'scenario_enabled':baseline != scenario, 'baseline':points(base),'scenario':points(changed),'observed':[{'timestamp':t.isoformat()+'Z','value':float(v)} for t,v in zip(times[-24:],history[:,0])], 'metrics':None,'training':[],'validation':[],'testing':[],'testing_actual':[], 'exposure':{'iob_units':float(history[-1,10]),'described_meals':int(recent[:,7].sum()),'converted_meals':int(((recent[:,7]==1)&(recent[:,8]==0)).sum()),'excluded_insulin':sum(t > (origin-pd.Timedelta(hours=8)).value for t in record['excluded']),'warmup_incomplete':bool(history[-1,13])}, 'uncertainty':'No calibrated prediction interval is available. Four sampled horizons do not describe every intervening glucose value. Experimental conditional prediction does not identify treatment effects or recommend insulin doses.', 'plans':{'cohort':'ShanghaiT2DM','baseline':payload['baseline'],'scenario':payload['scenario'],'assumptions':'Local raw-data medium GRU. Supported bolus IOB only; unrecorded intake and insulin remain unknown.'}}
-    return {'forecast':forecast,'comparison':{'baseline':base.tolist(),'scenario':changed.tolist(),'explanations':explanations,'baselineFuture':[],'scenarioFuture':[]}}
+    forecast = {'patient_id':patient_id,'record_id':patient_id,'source':source,'horizon_hours':4,'model_family':'conditional-v3', 'model_version':registry['version'],'model_sha256':registry['checkpoint_sha256'],'model_evaluation':registry['evaluation'], 'delivery':'server','generated_at':datetime.now(timezone.utc).isoformat(),'horizons_minutes':saved['horizons_minutes'], 'sequence_length':24,'forecast_start':anchor['timestamp'],'latest_glucose':anchor['value'], 'baseline_end':float(base[-1]),'scenario_end':float(changed[-1]),'scenario_enabled':baseline != scenario, 'baseline':points(base),'scenario':points(changed),'observed':[{'timestamp':t.isoformat()+'Z','value':float(v)} for t,v in zip(times[-24:],history[:,0])], 'metrics':None,'training':[],'validation':[],'testing':[],'testing_actual':[], 'exposure':{'iob_units':float(history[-1,10]),'described_meals':int(recent[:,7].sum()),'converted_meals':int(((recent[:,7]==1)&(recent[:,8]==0)).sum()),'excluded_insulin':sum(t > (origin-pd.Timedelta(hours=8)).value for t in record['excluded']),'warmup_incomplete':bool(history[-1,13])}, 'uncertainty':'No calibrated prediction interval is available. Four sampled horizons do not describe every intervening glucose value. Experimental conditional prediction does not identify treatment effects or recommend insulin doses.', 'plans':{'cohort':'ShanghaiT2DM','baseline':payload['baseline'],'scenario':payload['scenario'],'assumptions':'Local raw-data medium GRU. Supported bolus IOB only; unrecorded intake and insulin remain unknown.'}, 'shap_explanation':shap_explanation}
+    return {'forecast':forecast,'comparison':{'baseline':base.tolist(),'scenario':changed.tolist(),'explanations':explanations,'shap_explanation':shap_explanation,'baselineFuture':[],'scenarioFuture':[]}}

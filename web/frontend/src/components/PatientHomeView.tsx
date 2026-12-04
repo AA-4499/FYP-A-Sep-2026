@@ -3,7 +3,6 @@ import type { Patient, NavigationModule } from "../types";
 import type { ClinicalRecommendation } from "../data/knowledgeGraphDemoData";
 import { DashboardView } from "./DashboardView";
 import { RecordSource } from "./ClinicalWorkspace";
-import { GlucoseCalendarBar } from "./GlucoseCalendarBar";
 
 export function PatientHomeView({ patient, onNavigate, sharedRecommendations = [], canViewPredictions = false }: {
   patient: Patient;
@@ -18,7 +17,6 @@ export function PatientHomeView({ patient, onNavigate, sharedRecommendations = [
       <span className="rounded-lg border border-slate-200 bg-white px-3 py-1.5 text-xs font-medium text-slate-500">Recorded data</span>
     </div>
     <DashboardView key={patient.id} patient={patient} onNavigate={onNavigate} sharedRecommendations={sharedRecommendations} canViewPredictions={canViewPredictions} />
-    <GlucoseCalendarBar patient={patient} />
     {sharedRecommendations.length > 0 && <p className="text-xs text-slate-500">Recommendation preview: items are held in this browser session and have not been sent to a patient account.</p>}
   </div>;
 }

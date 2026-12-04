@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { DoctorDashboard } from "./doctor/DoctorDashboard";
 import { LongitudinalMonitoringView } from "./LongitudinalMonitoringView";
+import { GlucoseCalendarBar } from "./GlucoseCalendarBar";
 import type { Patient, NavigationModule } from "../types";
 import { clinicalValue } from "../lib/clinicalData";
 
@@ -313,6 +314,7 @@ export function RecordedMonitoring({
         onNavigate={onNavigate}
         allowPatientSelection={allowPatientSelection}
       />
+      <GlucoseCalendarBar patient={patient} />
       <section className={panel}>
         <h2 className="text-sm font-bold">Meal and insulin context</h2>
         <p className="mt-2 text-xs text-slate-500">

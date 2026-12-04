@@ -266,6 +266,18 @@ def build_prediction_history_shap_elements(
         horizon_min = _extract_horizon_min(output, shap_exp)
         horizon_label = _format_horizon_label(horizon_min)
 
+        latest_glucose_mg_dl = _finite_float(output.get("latest_glucose"))
+        baseline_end_mg_dl = _finite_float(output.get("baseline_end"))
+        if baseline_end_mg_dl is None:
+            baseline_end_mg_dl = _extract_point_end_value(output.get("baseline"))
+        scenario_end_mg_dl = _finite_float(output.get("scenario_end"))
+        if scenario_end_mg_dl is None:
+            scenario_end_mg_dl = _extract_point_end_value(output.get("scenario"))
+        raw_scenario_enabled = output.get("scenario_enabled")
+        scenario_enabled = raw_scenario_enabled if isinstance(raw_scenario_enabled, bool) else None
+        exposure = output.get("exposure")
+        iob_units = _finite_float(exposure.get("iob_units")) if isinstance(exposure, Mapping) else None
+
         slot_id = f"predict_result_{slot_idx}"
         engine = str(row.get("engine") or "gru").strip() or "gru"
         event_summary = str(row.get("event_summary") or "").strip()
@@ -275,28 +287,36 @@ def build_prediction_history_shap_elements(
             f"(baseline {base_val:.1f} mg/dL) · {mode_note}."
         )
 
-        nodes.append(
-            {
-                "data": {
-                    "id": slot_id,
-                    "label": f"{slot_id}\n{pred_val:.0f} mg/dL (+{horizon_label})",
-                    "kind": "PredictionResult",
-                    "category": "prediction",
-                    "description": description,
-                    "source": "Supabase prediction history",
-                    "predictionSlot": slot_idx,
-                    "predictionId": row.get("id") or slot_id,
-                    "createdAt": row.get("created_at") or "",
-                    "predictedGlucoseMgDl": pred_val,
-                    "baseValueMgDl": base_val,
-                    "horizonMin": horizon_min,
-                    "engine": engine,
-                    "eventSummary": event_summary,
-                    "isLegacyAblation": is_legacy,
-                    "rankedFeatures": ranked_features,
-                }
-            }
-        )
+        node_data: Dict[str, Any] = {
+            "id": slot_id,
+            "label": f"{slot_id}\n{pred_val:.0f} mg/dL (+{horizon_label})",
+            "kind": "PredictionResult",
+            "category": "prediction",
+            "description": description,
+            "source": "Supabase prediction history",
+            "predictionSlot": slot_idx,
+            "predictionId": row.get("id") or slot_id,
+            "createdAt": row.get("created_at") or "",
+            "predictedGlucoseMgDl": pred_val,
+            "baseValueMgDl": base_val,
+            "horizonMin": horizon_min,
+            "engine": engine,
+            "eventSummary": event_summary,
+            "isLegacyAblation": is_legacy,
+            "rankedFeatures": ranked_features,
+        }
+        if latest_glucose_mg_dl is not None:
+            node_data["latestGlucoseMgDl"] = latest_glucose_mg_dl
+        if baseline_end_mg_dl is not None:
+            node_data["baselineEndMgDl"] = baseline_end_mg_dl
+        if scenario_end_mg_dl is not None:
+            node_data["scenarioEndMgDl"] = scenario_end_mg_dl
+        if scenario_enabled is not None:
+            node_data["scenarioEnabled"] = scenario_enabled
+        if iob_units is not None:
+            node_data["iobUnits"] = iob_units
+
+        nodes.append({"data": node_data})
         edges.append(
             {
                 "data": {

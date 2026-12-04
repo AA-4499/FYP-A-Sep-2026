@@ -29,19 +29,37 @@ function loadTsModule(relative, mocks = {}) {
 
 let lastTapHandler = null;
 let lastCyOptions = null;
+let lastZoomArg = null;
+let currentZoomLevel = 1;
+let fitCalls = [];
 const mockCytoscape = (options) => {
   lastCyOptions = options;
+  currentZoomLevel = 1;
   return {
     on(event, _selector, handler) {
       if (event === 'tap' && typeof handler === 'function') {
         lastTapHandler = handler;
       }
     },
-    nodes: () => ({ removeClass() {} }),
+    nodes: () => ({ removeClass() {}, style() {}, forEach() {} }),
+    edges: () => ({ style() {}, forEach() {} }),
+    elements: (selector) => ({ selector, length: 1, filter: () => ({ length: 1 }) }),
     getElementById: () => ({ length: 1, addClass() {} }),
-    zoom: () => 1,
+    minZoom: () => 0.35,
+    maxZoom: () => 2.5,
+    width: () => 400,
+    height: () => 300,
+    zoom(arg) {
+      if (arg === undefined) return currentZoomLevel;
+      lastZoomArg = arg;
+      currentZoomLevel = typeof arg === 'number' ? arg : arg.level;
+      return currentZoomLevel;
+    },
+    center() {},
     resize() {},
-    fit() {},
+    fit(...args) {
+      fitCalls.push(args);
+    },
     destroy() {},
   };
 };
@@ -70,6 +88,15 @@ const {
   buildCytoscapeElements,
   PatientKnowledgeGraphPanel,
 } = panelMod;
+
+const ontologyMod = loadTsModule('../src/components/ClinicalOntologyView.tsx', {
+  cytoscape: mockCytoscape,
+  '../lib/supabase': supabaseMock,
+  '../lib/knowledgeGraphApi': kgApiMock,
+  './KnowledgeGraphChangesView': { KnowledgeGraphChangesView: () => null },
+});
+
+const { ClinicalOntologyView } = ontologyMod;
 
 const mockPatient = {
   id: '2000_0_20201230',
@@ -127,6 +154,11 @@ const mockKgWithShapPayload = {
           horizonMin: 360,
           engine: 'gru',
           eventSummary: 'Meal: 45 g carbs at +30 min',
+          latestGlucoseMgDl: 122.5,
+          baselineEndMgDl: 141.2,
+          scenarioEndMgDl: 168.4,
+          scenarioEnabled: true,
+          iobUnits: 1.35,
           isLegacyAblation: false,
           rankedFeatures: [
             {
@@ -164,6 +196,11 @@ const mockKgWithShapPayload = {
           horizonMin: 360,
           engine: 'gru',
           eventSummary: 'Baseline only',
+          latestGlucoseMgDl: 118.0,
+          baselineEndMgDl: 135.0,
+          scenarioEndMgDl: 135.0,
+          scenarioEnabled: false,
+          iobUnits: 0.0,
           isLegacyAblation: true,
           rankedFeatures: [],
         },
@@ -277,6 +314,11 @@ test('composeUnifiedPatientGraph preserves prediction_history, predict_result_1.
   assert.equal(pred1.baseValueMgDl, 141.2);
   assert.equal(pred1.horizonMin, 360);
   assert.equal(pred1.predictionSlot, 1);
+  assert.equal(pred1.latestGlucoseMgDl, 122.5);
+  assert.equal(pred1.baselineEndMgDl, 141.2);
+  assert.equal(pred1.scenarioEndMgDl, 168.4);
+  assert.equal(pred1.scenarioEnabled, true);
+  assert.equal(pred1.iobUnits, 1.35);
   assert.equal(pred1.isLegacyAblation, false);
   assert.equal(pred1.rankedFeatures?.length, 2);
   assert.equal(pred1.rankedFeatures?.[0].featureKey, 'planned_carbohydrates');
@@ -284,6 +326,9 @@ test('composeUnifiedPatientGraph preserves prediction_history, predict_result_1.
   const pred2 = graph.nodes.find((n) => n.id === 'predict_result_2');
   assert.ok(pred2);
   assert.equal(pred2.isLegacyAblation, true);
+  assert.equal(pred2.iobUnits, 0.0);
+  assert.equal(pred2.scenarioEnabled, false);
+  assert.equal(pred2.rankedFeatures?.length, 0);
 
   const shapPos = graph.nodes.find((n) => n.id === 'predict_result_1::shap::planned_carbohydrates');
   assert.ok(shapPos);
@@ -333,7 +378,7 @@ test('composeUnifiedPatientGraph preserves prediction_history, predict_result_1.
   assert.ok(cyElements.some((el) => el.data.id === 'e-shap-neg' && el.data.polarity === 'negative'));
 });
 
-test('PatientKnowledgeGraphPanel renders Predictions & SHAP filter chip, inspector panels, legend, and re-fetches on refreshTrigger', async () => {
+test('PatientKnowledgeGraphPanel renders canvas controls, Predictions & SHAP filter chip, pop-out modal, legacy notice, and re-fetches on refreshTrigger', async () => {
   const originalFetch = globalThis.fetch;
   let fetchCount = 0;
   globalThis.fetch = async () => {
@@ -352,6 +397,7 @@ test('PatientKnowledgeGraphPanel renders Predictions & SHAP filter chip, inspect
           patient: mockPatient,
           patientId: mockPatient.id,
           viewerRole: 'patient',
+          onToggleExtend: () => {},
           refreshTrigger: '2026-12-03T12:00:00Z',
         }),
         { createNodeMock: () => ({}) },
@@ -361,6 +407,40 @@ test('PatientKnowledgeGraphPanel renders Predictions & SHAP filter chip, inspect
 
     const hasText = (node, text) =>
       node.children.some((child) => typeof child === 'string' && child.includes(text));
+    const collectText = (node) => {
+      if (node == null) return '';
+      if (typeof node === 'string' || typeof node === 'number') return String(node);
+      if (Array.isArray(node)) return node.map(collectText).join('');
+      if (Array.isArray(node.children)) return node.children.map(collectText).join(' ').replace(/\s+/g, ' ');
+      return '';
+    };
+
+    // Pop-out modal must NOT auto-open on initial mount.
+    assert.equal(
+      tree.root.findAll((n) => n.props?.['data-testid'] === 'prediction-shap-popout').length,
+      0,
+      'Pop-out dialog must not open on initial mount',
+    );
+
+    // Canvas overlay toolbar buttons exist with aria-label and title, using viewport-centered zoom.
+    const zoomInBtn = tree.root.find((n) => n.type === 'button' && n.props['aria-label'] === 'Zoom in');
+    const zoomOutBtn = tree.root.find((n) => n.type === 'button' && n.props['aria-label'] === 'Zoom out');
+    const expandBtn = tree.root.find((n) => n.type === 'button' && n.props['aria-label'] === 'Expand graph view');
+    const resetBtn = tree.root.find((n) => n.type === 'button' && n.props['aria-label'] === 'Reset & refresh graph');
+    assert.equal(zoomInBtn.props.title, 'Zoom in');
+    assert.equal(zoomOutBtn.props.title, 'Zoom out');
+    assert.equal(expandBtn.props.title, 'Expand graph view');
+    assert.equal(resetBtn.props.title, 'Reset & refresh graph');
+
+    lastZoomArg = null;
+    act(() => {
+      zoomInBtn.props.onClick();
+    });
+    assert.deepEqual(lastZoomArg, { level: 1.25, renderedPosition: { x: 200, y: 150 } });
+    act(() => {
+      zoomOutBtn.props.onClick();
+    });
+    assert.deepEqual(lastZoomArg, { level: 1, renderedPosition: { x: 200, y: 150 } });
 
     // Verify Predictions & SHAP chip and Legend entries exist.
     const chips = tree.root.findAllByType('button');
@@ -384,30 +464,72 @@ test('PatientKnowledgeGraphPanel renders Predictions & SHAP filter chip, inspect
       ),
     );
 
-    // Click predict_result_1 node -> inspector shows predicted glucose, base value, horizon, and ranked SHAP features.
+    // Click predict_result_1 node -> opens pop-out dialog + updates inline inspector with telemetry & SHAP.
     act(() => {
       lastTapHandler({ target: { id: () => 'predict_result_1' } });
     });
-    const predInspector = JSON.stringify(tree.toJSON());
-    assert.ok(predInspector.includes('Ranked SHAP Feature Impact'));
-    assert.ok(predInspector.includes('168.4 mg/dL'));
-    assert.ok(predInspector.includes('141.2 mg/dL'));
-    assert.ok(predInspector.includes('+34.6 mg/dL'));
-    assert.ok(predInspector.includes('-12.1 mg/dL'));
+    const popoutDialog = tree.root.find((n) => n.props?.['data-testid'] === 'prediction-shap-popout');
+    assert.equal(popoutDialog.props.role, 'dialog');
+    assert.equal(popoutDialog.props['aria-modal'], 'true');
+    const popoutText = collectText(popoutDialog);
+    assert.ok(popoutText.includes('168.4 mg/dL'));
+    assert.ok(popoutText.includes('141.2 mg/dL'));
+    assert.ok(popoutText.includes('+27.2 mg/dL'));
+    assert.ok(popoutText.includes('122.5 mg/dL'));
+    assert.ok(popoutText.includes('1.35 U'));
+    assert.ok(popoutText.includes('1 Raises glucose'));
+    assert.ok(popoutText.includes('1 Lowers glucose'));
+    assert.ok(popoutText.includes('+34.6 mg/dL'));
+    assert.ok(popoutText.includes('-12.1 mg/dL'));
 
-    // Click predict_result_2 (legacy ablation) -> inspector shows Legacy ablation badge.
+    // Close pop-out dialog via close button, then re-open via inline "Pop out details" button.
+    const closeBtn = tree.root.find((n) => n.type === 'button' && n.props['aria-label'] === 'Close prediction details');
+    act(() => {
+      closeBtn.props.onClick();
+    });
+    assert.equal(tree.root.findAll((n) => n.props?.['data-testid'] === 'prediction-shap-popout').length, 0);
+
+    const popoutTriggerBtn = tree.root
+      .findAllByType('button')
+      .find((b) => hasText(b, 'Pop out details'));
+    assert.ok(popoutTriggerBtn, 'Inline inspector should show Pop out details button');
+    act(() => {
+      popoutTriggerBtn.props.onClick();
+    });
+    assert.equal(tree.root.findAll((n) => n.props?.['data-testid'] === 'prediction-shap-popout').length, 1);
+
+    // Click predict_result_2 (pre-SHAP / empty rankedFeatures) -> shows Legacy ablation badge & pre-SHAP notice.
     act(() => {
       lastTapHandler({ target: { id: () => 'predict_result_2' } });
     });
-    assert.ok(JSON.stringify(tree.toJSON()).includes('Legacy ablation'));
+    const legacyRendered = JSON.stringify(tree.toJSON());
+    assert.ok(legacyRendered.includes('Legacy ablation'));
+    assert.ok(legacyRendered.includes('Pre-SHAP saved prediction'));
+    assert.ok(legacyRendered.includes('Digital Twin'));
+    assert.ok(legacyRendered.includes('0.00 U'));
 
-    // Click shap_positive node -> inspector shows Raises predicted glucose & parent prediction ID.
+    // Click shap_positive node -> opens pop-out with Raises predicted glucose & parent ranking button.
     act(() => {
       lastTapHandler({ target: { id: () => 'predict_result_1::shap::planned_carbohydrates' } });
     });
-    const shapPosInspector = JSON.stringify(tree.toJSON());
-    assert.ok(shapPosInspector.includes('Raises predicted glucose'));
-    assert.ok(shapPosInspector.includes('predict_result_1'));
+    const shapPosPopout = collectText(
+      tree.root.find((n) => n.props?.['data-testid'] === 'prediction-shap-popout'),
+    );
+    assert.ok(shapPosPopout.includes('Raises predicted glucose'));
+    assert.ok(shapPosPopout.includes('predict_result_1'));
+
+    const inspectParentBtn = tree.root
+      .findAllByType('button')
+      .find((b) => hasText(b, 'Inspect full predict_result_1 ranking'));
+    assert.ok(inspectParentBtn, 'SHAP pop-out should link back to full parent prediction ranking');
+    act(() => {
+      inspectParentBtn.props.onClick();
+    });
+    assert.ok(
+      collectText(tree.root.find((n) => n.props?.['data-testid'] === 'prediction-shap-popout')).includes(
+        'Ranked SHAP Feature Impact',
+      ),
+    );
 
     // Click shap_negative node -> inspector shows Lowers predicted glucose.
     act(() => {
@@ -422,6 +544,7 @@ test('PatientKnowledgeGraphPanel renders Predictions & SHAP filter chip, inspect
           patient: mockPatient,
           patientId: mockPatient.id,
           viewerRole: 'patient',
+          onToggleExtend: () => {},
           refreshTrigger: '2026-12-03T12:05:00Z',
         }),
       );
@@ -431,4 +554,117 @@ test('PatientKnowledgeGraphPanel renders Predictions & SHAP filter chip, inspect
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test('ClinicalOntologyView renders floating ZoomIn/ZoomOut/Fit/Reset controls with viewport-centered zoom', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify({
+        source: 'neo4j-aura',
+        scope: 'Type 2 Diabetes',
+        stats: { totalNodes: 2, totalEdges: 1, reviewedEdges: 1, candidateEdges: 0 },
+        nodes: [
+          {
+            id: 'concept-t2dm',
+            name: 'Type 2 Diabetes',
+            category: 'Disease',
+            description: 'T2D',
+            sourceRefs: ['[17]'],
+            scope: 'Type 2 Diabetes',
+            schemaVersion: 'v1',
+          },
+          {
+            id: 'concept-hba1c',
+            name: 'HbA1c',
+            category: 'Health Indicator',
+            description: 'HbA1c',
+            sourceRefs: ['[20]'],
+            scope: 'Type 2 Diabetes',
+            schemaVersion: 'v1',
+          },
+        ],
+        edges: [
+          {
+            id: 'e-1',
+            source: 'concept-hba1c',
+            target: 'concept-t2dm',
+            sourceName: 'HbA1c',
+            targetName: 'Type 2 Diabetes',
+            predicate: 'ASSESSES',
+            label: 'assesses',
+            sourceRefs: ['[20]'],
+            evidenceNote: 'Reviewed',
+            evidenceStatus: 'reviewed',
+            evidenceType: 'literature',
+            scope: 'Type 2 Diabetes',
+            schemaVersion: 'v1',
+          },
+        ],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+
+  try {
+    fitCalls = [];
+    let tree;
+    await act(async () => {
+      tree = create(React.createElement(ClinicalOntologyView), {
+        createNodeMock: () => ({}),
+      });
+    });
+
+    const zoomInBtn = tree.root.find((n) => n.type === 'button' && n.props['aria-label'] === 'Zoom in');
+    const zoomOutBtn = tree.root.find((n) => n.type === 'button' && n.props['aria-label'] === 'Zoom out');
+    const fitBtn = tree.root.find((n) => n.type === 'button' && n.props['aria-label'] === 'Fit graph');
+    const resetBtn = tree.root.find((n) => n.type === 'button' && n.props['aria-label'] === 'Reset graph');
+
+    lastZoomArg = null;
+    act(() => {
+      zoomInBtn.props.onClick();
+    });
+    assert.deepEqual(lastZoomArg, { level: 1.25, renderedPosition: { x: 200, y: 150 } });
+
+    act(() => {
+      zoomOutBtn.props.onClick();
+    });
+    assert.deepEqual(lastZoomArg, { level: 1, renderedPosition: { x: 200, y: 150 } });
+
+    const fitsBefore = fitCalls.length;
+    act(() => {
+      fitBtn.props.onClick();
+    });
+    assert.equal(fitCalls.length, fitsBefore + 1);
+    assert.equal(fitCalls[fitCalls.length - 1][0].selector, ':visible');
+    assert.equal(fitCalls[fitCalls.length - 1][1], 32);
+
+    act(() => {
+      resetBtn.props.onClick();
+    });
+    assert.equal(fitCalls.length, fitsBefore + 2);
+    assert.equal(fitCalls[fitCalls.length - 1][1], 32);
+
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('PatientKnowledgeGraphPanel source places toolbar inside canvas container rather than header row', () => {
+  const source = readFileSync(new URL('../src/components/PatientKnowledgeGraphPanel.tsx', import.meta.url), 'utf8');
+  const canvasMarker = '{/* Cytoscape Canvas */}';
+  const canvasIdx = source.indexOf(canvasMarker);
+  assert.ok(canvasIdx > 0);
+  const headerSegment = source.slice(source.indexOf('My Health Knowledge Graph'), canvasIdx);
+  assert.equal(headerSegment.includes('ZoomIn'), false, 'Header must not contain ZoomIn control');
+  assert.equal(headerSegment.includes('RotateCcw'), false, 'Header must not contain RotateCcw control');
+  const canvasSegment = source.slice(canvasIdx, source.indexOf('{/* Selected Node & Citation Inspector */}'));
+  assert.ok(
+    canvasSegment.includes(
+      'absolute top-2 right-2 z-10 flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-sm backdrop-blur-sm',
+    ),
+  );
+  assert.ok(canvasSegment.includes('ZoomIn'));
+  assert.ok(canvasSegment.includes('ZoomOut'));
+  assert.ok(canvasSegment.includes('RotateCcw'));
 });

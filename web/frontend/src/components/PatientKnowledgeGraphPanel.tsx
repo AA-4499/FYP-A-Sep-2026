@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldCheck,
+  X,
   ZoomIn,
   ZoomOut,
 } from "lucide-react";
@@ -63,6 +64,11 @@ export interface UnifiedGraphNode {
   horizonMin?: number;
   engine?: string;
   eventSummary?: string;
+  latestGlucoseMgDl?: number;
+  baselineEndMgDl?: number;
+  scenarioEndMgDl?: number;
+  scenarioEnabled?: boolean;
+  iobUnits?: number;
   isLegacyAblation?: boolean;
   rankedFeatures?: KgRankedShapFeature[];
   rank?: number;
@@ -154,6 +160,137 @@ function formatIsoTimestamp(value: string | undefined): string {
   const parsed = Date.parse(value);
   if (!Number.isFinite(parsed)) return value;
   return new Date(parsed).toLocaleString();
+}
+
+function formatSignedMgDl(value: number): string {
+  return `${value >= 0 ? "+" : ""}${value.toFixed(1)} mg/dL`;
+}
+
+function LegacyShapNotice({ compact = false }: { compact?: boolean }) {
+  return (
+    <div
+      className={`rounded-xl border border-amber-200 bg-amber-50/90 text-amber-900 ${
+        compact ? "p-2.5 text-[11px] leading-4" : "p-3.5 text-xs leading-5"
+      }`}
+      data-testid="legacy-shap-notice"
+    >
+      <p className="font-bold text-amber-950">Pre-SHAP saved prediction</p>
+      <p className="mt-1">
+        This saved result was recorded before Exact Grouped SHAP feature attributions were added, so no
+        ranked SHAP values exist for it (its saved glucose telemetry and event context remain shown above).
+      </p>
+      <p className="mt-1 font-medium text-amber-950">
+        Save a new forecast in <span className="font-bold">Digital Twin</span> to generate ranked positive
+        and negative SHAP features and child nodes.
+      </p>
+    </div>
+  );
+}
+
+function RankedShapFeatureList({
+  features,
+  showImpactSummary = false,
+  showPolarityCounts = false,
+}: {
+  features: KgRankedShapFeature[];
+  showImpactSummary?: boolean;
+  showPolarityCounts?: boolean;
+}) {
+  const sorted = [...features].sort((a, b) => a.rank - b.rank);
+  const maxAbs = Math.max(...sorted.map((f) => f.absShapValue), 0.01);
+  const positiveCount = sorted.filter((f) => f.direction === "positive").length;
+  const negativeCount = sorted.filter((f) => f.direction === "negative").length;
+
+  return (
+    <div className="space-y-2 border-t border-slate-200/70 pt-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-[11px] font-bold text-slate-800">Ranked SHAP Feature Impact</p>
+        {showPolarityCounts && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
+              {positiveCount} Raises glucose
+            </span>
+            <span className="rounded-full border border-emerald-200 bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700">
+              {negativeCount} Lowers glucose
+            </span>
+          </div>
+        )}
+      </div>
+      <ul className="space-y-2">
+        {sorted.map((feat) => {
+          const positive = feat.direction === "positive";
+          const widthPct = Math.min(
+            100,
+            Math.max(feat.absShapValue > 0.01 ? 5 : 0, (feat.absShapValue / maxAbs) * 100),
+          );
+          return (
+            <li key={feat.featureKey} className="space-y-1">
+              <div className="flex items-center justify-between gap-2 text-[11px]">
+                <span className="min-w-0 truncate font-medium text-slate-700">
+                  <span className="mr-1 text-slate-400">#{feat.rank}</span>
+                  {feat.label}
+                </span>
+                <span
+                  className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${
+                    positive
+                      ? "border-rose-200 bg-rose-50 text-rose-700"
+                      : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                  }`}
+                >
+                  {formatSignedMgDl(feat.shapValue)}
+                </span>
+              </div>
+              <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70">
+                <div
+                  className={`h-full rounded-full ${positive ? "bg-rose-500" : "bg-emerald-500"}`}
+                  style={{ width: `${widthPct}%` }}
+                />
+              </div>
+              {showImpactSummary && feat.impactSummary && (
+                <p className="text-[11px] leading-4 text-slate-500">{feat.impactSummary}</p>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </div>
+  );
+}
+
+function PredictionTelemetryItems({ node }: { node: UnifiedGraphNode }) {
+  const hasBaselineScenario =
+    node.baselineEndMgDl !== undefined && node.scenarioEndMgDl !== undefined;
+  return (
+    <>
+      {node.latestGlucoseMgDl !== undefined && (
+        <div>
+          <dt className="text-slate-400">Latest CGM</dt>
+          <dd className="font-semibold text-slate-700">
+            {`${node.latestGlucoseMgDl.toFixed(1)} mg/dL`}
+          </dd>
+        </div>
+      )}
+      {node.iobUnits !== undefined && (
+        <div>
+          <dt className="text-slate-400">Active IOB</dt>
+          <dd className="font-semibold text-slate-700">{`${node.iobUnits.toFixed(2)} U`}</dd>
+        </div>
+      )}
+      {hasBaselineScenario && (
+        <div className="col-span-2">
+          <dt className="text-slate-400">Baseline → Scenario</dt>
+          <dd className="font-semibold text-slate-700">
+            {`${node.baselineEndMgDl!.toFixed(1)} → ${node.scenarioEndMgDl!.toFixed(1)} mg/dL`}
+            {node.scenarioEnabled !== undefined && (
+              <span className="ml-1.5 text-[10px] font-normal text-slate-500">
+                ({node.scenarioEnabled ? "What-if scenario applied" : "Baseline only"})
+              </span>
+            )}
+          </dd>
+        </div>
+      )}
+    </>
+  );
 }
 
 function roundMetric(value: number): number {
@@ -412,6 +549,11 @@ export function composeUnifiedPatientGraph(
       const horizonMin = optionalNumber(data.horizonMin);
       const engine = optionalString(data.engine);
       const eventSummary = optionalString(data.eventSummary);
+      const latestGlucoseMgDl = optionalNumber(data.latestGlucoseMgDl);
+      const baselineEndMgDl = optionalNumber(data.baselineEndMgDl);
+      const scenarioEndMgDl = optionalNumber(data.scenarioEndMgDl);
+      const scenarioEnabled = typeof data.scenarioEnabled === "boolean" ? data.scenarioEnabled : undefined;
+      const iobUnits = optionalNumber(data.iobUnits);
       const isLegacyAblation = typeof data.isLegacyAblation === "boolean" ? data.isLegacyAblation : undefined;
       const rank = optionalNumber(data.rank);
       const featureKey = optionalString(data.featureKey);
@@ -454,6 +596,11 @@ export function composeUnifiedPatientGraph(
         ...(horizonMin !== undefined ? { horizonMin } : {}),
         ...(engine !== undefined ? { engine } : {}),
         ...(eventSummary !== undefined ? { eventSummary } : {}),
+        ...(latestGlucoseMgDl !== undefined ? { latestGlucoseMgDl } : {}),
+        ...(baselineEndMgDl !== undefined ? { baselineEndMgDl } : {}),
+        ...(scenarioEndMgDl !== undefined ? { scenarioEndMgDl } : {}),
+        ...(scenarioEnabled !== undefined ? { scenarioEnabled } : {}),
+        ...(iobUnits !== undefined ? { iobUnits } : {}),
         ...(isLegacyAblation !== undefined ? { isLegacyAblation } : {}),
         ...(rankedFeatures !== undefined ? { rankedFeatures } : {}),
         ...(rank !== undefined ? { rank } : {}),
@@ -678,6 +825,7 @@ export function PatientKnowledgeGraphPanel({
   const [analysisError, setAnalysisError] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedNodeId, setSelectedNodeId] = useState<string>("");
+  const [popoutNodeId, setPopoutNodeId] = useState<string>("");
   const [refreshSeq, setRefreshSeq] = useState(0);
 
   const cyContainerRef = useRef<HTMLDivElement | null>(null);
@@ -694,6 +842,7 @@ export function PatientKnowledgeGraphPanel({
       setAnalysis(null);
       setAnalysisError("");
       setSelectedNodeId("");
+      setPopoutNodeId("");
     }
     setGraphError("");
     if (!effectivePatientId || !patient || patient.id !== effectivePatientId) return undefined;
@@ -773,6 +922,44 @@ export function PatientKnowledgeGraphPanel({
         e.status === "reviewed",
     );
   }, [unifiedGraph.edges, selectedNode]);
+
+  const popoutNode = useMemo(() => {
+    if (!popoutNodeId) return undefined;
+    const found = unifiedGraph.nodes.find((n) => n.id === popoutNodeId);
+    if (
+      !found ||
+      (found.category !== "prediction" &&
+        found.category !== "shap_positive" &&
+        found.category !== "shap_negative")
+    ) {
+      return undefined;
+    }
+    return found;
+  }, [unifiedGraph.nodes, popoutNodeId]);
+
+  useEffect(() => {
+    if (!popoutNodeId || typeof window === "undefined") return undefined;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
+        setPopoutNodeId("");
+      }
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [popoutNodeId]);
+
+  const zoomBy = (factor: number) => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const minZoom = typeof cy.minZoom === "function" ? cy.minZoom() : 0.35;
+    const maxZoom = typeof cy.maxZoom === "function" ? cy.maxZoom() : 2.5;
+    const next = Math.max(minZoom, Math.min(maxZoom, cy.zoom() * factor));
+    if (typeof cy.width === "function" && typeof cy.height === "function") {
+      cy.zoom({ level: next, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+    } else {
+      cy.zoom(next);
+    }
+  };
 
   useEffect(() => {
     if (!cyContainerRef.current) return undefined;
@@ -950,7 +1137,15 @@ export function PatientKnowledgeGraphPanel({
 
     cyRef.current = cy;
     cy.on("tap", "node", (event) => {
-      setSelectedNodeId(event.target.id());
+      const tappedId = event.target.id();
+      setSelectedNodeId(tappedId);
+      const tappedNode = filteredNodes.find((n) => n.id === tappedId);
+      const cat =
+        tappedNode?.category ??
+        (typeof event.target.data === "function" ? event.target.data("category") : undefined);
+      if (cat === "prediction" || cat === "shap_positive" || cat === "shap_negative") {
+        setPopoutNodeId(tappedId);
+      }
     });
     if (selectedNode?.id && cy.getElementById(selectedNode.id).length) {
       cy.getElementById(selectedNode.id).addClass("is-selected");
@@ -1014,49 +1209,6 @@ export function PatientKnowledgeGraphPanel({
               ? `Neo4j Aura · ${matchedConceptCount} matched concept${matchedConceptCount === 1 ? "" : "s"}`
               : "Recorded metrics & clinical ontology"}
           </p>
-        </div>
-        <div className="flex items-center gap-1 shrink-0">
-          <button
-            type="button"
-            onClick={() => cyRef.current?.zoom(cyRef.current.zoom() * 1.25)}
-            aria-label="Zoom in"
-            className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 transition"
-          >
-            <ZoomIn className="h-3.5 w-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => cyRef.current?.zoom(cyRef.current.zoom() * 0.8)}
-            aria-label="Zoom out"
-            className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 transition"
-          >
-            <ZoomOut className="h-3.5 w-3.5" />
-          </button>
-          {onToggleExtend && (
-            <button
-              type="button"
-              onClick={onToggleExtend}
-              aria-label={isExtended ? "Collapse graph view" : "Expand graph view"}
-              aria-pressed={isExtended}
-              title={isExtended ? "Collapse graph view" : "Expand graph view"}
-              className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 transition"
-            >
-              {isExtended ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
-            </button>
-          )}
-          <button
-            type="button"
-            onClick={() => {
-              setSelectedCategory("all");
-              setSelectedNodeId("");
-              setRefreshSeq((v) => v + 1);
-              cyRef.current?.fit(undefined, 24);
-            }}
-            aria-label="Reset graph"
-            className="rounded-lg border border-slate-200 bg-white p-1 text-slate-600 hover:bg-slate-50 transition"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-          </button>
         </div>
       </div>
 
@@ -1127,6 +1279,53 @@ export function PatientKnowledgeGraphPanel({
           role="img"
           aria-label="Interactive patient knowledge graph"
         />
+        <div className="absolute top-2 right-2 z-10 flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-sm backdrop-blur-sm">
+          <button
+            type="button"
+            onClick={() => zoomBy(1.25)}
+            aria-label="Zoom in"
+            title="Zoom in"
+            className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+          >
+            <ZoomIn className="h-3.5 w-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => zoomBy(0.8)}
+            aria-label="Zoom out"
+            title="Zoom out"
+            className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+          >
+            <ZoomOut className="h-3.5 w-3.5" />
+          </button>
+          {onToggleExtend && (
+            <button
+              type="button"
+              onClick={onToggleExtend}
+              aria-label={isExtended ? "Collapse graph view" : "Expand graph view"}
+              aria-pressed={isExtended}
+              title={isExtended ? "Collapse graph view" : "Expand graph view"}
+              className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+            >
+              {isExtended ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setSelectedCategory("all");
+              setSelectedNodeId("");
+              setPopoutNodeId("");
+              setRefreshSeq((v) => v + 1);
+              cyRef.current?.fit(undefined, 24);
+            }}
+            aria-label="Reset & refresh graph"
+            title="Reset & refresh graph"
+            className="rounded-lg p-1 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+          >
+            <RotateCcw className="h-3.5 w-3.5" />
+          </button>
+        </div>
         <div className="pointer-events-none absolute bottom-2 right-2 rounded-md border border-slate-200 bg-white px-2 py-0.5 text-xs font-medium text-slate-500 shadow-sm">
           Tap node to inspect
         </div>
@@ -1169,17 +1368,27 @@ export function PatientKnowledgeGraphPanel({
 
           {selectedNode.category === "prediction" && (
             <div className="mt-2.5 space-y-2.5 border-t border-slate-200/70 pt-2.5" data-testid="prediction-node-inspector">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {selectedNode.isLegacyAblation && (
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                    Legacy ablation
-                  </span>
-                )}
-                {selectedNode.engine && (
-                  <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
-                    {selectedNode.engine}
-                  </span>
-                )}
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedNode.isLegacyAblation && (
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      Legacy ablation
+                    </span>
+                  )}
+                  {selectedNode.engine && (
+                    <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
+                      {selectedNode.engine}
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPopoutNodeId(selectedNode.id)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-white px-2 py-1 text-[11px] font-semibold text-blue-800 hover:bg-blue-50 transition"
+                >
+                  <Maximize2 className="h-3 w-3" />
+                  Pop out details
+                </button>
               </div>
 
               <dl className="grid grid-cols-2 gap-1.5 text-xs">
@@ -1213,6 +1422,7 @@ export function PatientKnowledgeGraphPanel({
                     </dd>
                   </div>
                 )}
+                <PredictionTelemetryItems node={selectedNode} />
               </dl>
 
               {selectedNode.eventSummary && (
@@ -1221,76 +1431,48 @@ export function PatientKnowledgeGraphPanel({
                 </p>
               )}
 
-              {selectedNode.rankedFeatures && selectedNode.rankedFeatures.length > 0 && (() => {
-                const sorted = [...selectedNode.rankedFeatures].sort((a, b) => a.rank - b.rank);
-                const maxAbs = Math.max(...sorted.map((f) => f.absShapValue), 0.01);
-                return (
-                  <div className="space-y-1.5 border-t border-slate-200/70 pt-2">
-                    <p className="text-[11px] font-bold text-slate-800">Ranked SHAP Feature Impact</p>
-                    <ul className="space-y-1.5">
-                      {sorted.map((feat) => {
-                        const positive = feat.direction === "positive";
-                        const widthPct = Math.min(
-                          100,
-                          Math.max(feat.absShapValue > 0.01 ? 5 : 0, (feat.absShapValue / maxAbs) * 100),
-                        );
-                        return (
-                          <li key={feat.featureKey} className="space-y-0.5">
-                            <div className="flex items-center justify-between gap-2 text-[11px]">
-                              <span className="min-w-0 truncate font-medium text-slate-700">
-                                <span className="mr-1 text-slate-400">#{feat.rank}</span>
-                                {feat.label}
-                              </span>
-                              <span
-                                className={`shrink-0 rounded-full border px-1.5 py-0.5 text-[10px] font-semibold ${
-                                  positive
-                                    ? "border-rose-200 bg-rose-50 text-rose-700"
-                                    : "border-emerald-200 bg-emerald-50 text-emerald-700"
-                                }`}
-                              >
-                                {`${feat.shapValue >= 0 ? "+" : ""}${feat.shapValue.toFixed(1)} mg/dL`}
-                              </span>
-                            </div>
-                            <div className="h-1.5 w-full overflow-hidden rounded-full bg-slate-200/70">
-                              <div
-                                className={`h-full rounded-full ${positive ? "bg-rose-500" : "bg-emerald-500"}`}
-                                style={{ width: `${widthPct}%` }}
-                              />
-                            </div>
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  </div>
-                );
-              })()}
+              {selectedNode.rankedFeatures && selectedNode.rankedFeatures.length > 0 ? (
+                <RankedShapFeatureList features={selectedNode.rankedFeatures} />
+              ) : (
+                <LegacyShapNotice compact />
+              )}
             </div>
           )}
 
           {(selectedNode.category === "shap_positive" || selectedNode.category === "shap_negative") && (
             <div className="mt-2.5 space-y-2 border-t border-slate-200/70 pt-2.5" data-testid="shap-node-inspector">
-              <div className="flex flex-wrap items-center gap-1.5">
-                {selectedNode.rank !== undefined && (
-                  <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700">
-                    Rank #{selectedNode.rank}
+              <div className="flex flex-wrap items-center justify-between gap-1.5">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  {selectedNode.rank !== undefined && (
+                    <span className="rounded-full border border-slate-200 bg-white px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                      Rank #{selectedNode.rank}
+                    </span>
+                  )}
+                  <span
+                    className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                      selectedNode.category === "shap_positive"
+                        ? "border-rose-200 bg-rose-50 text-rose-700"
+                        : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                    }`}
+                  >
+                    {selectedNode.category === "shap_positive"
+                      ? "Raises predicted glucose"
+                      : "Lowers predicted glucose"}
                   </span>
-                )}
-                <span
-                  className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
-                    selectedNode.category === "shap_positive"
-                      ? "border-rose-200 bg-rose-50 text-rose-700"
-                      : "border-emerald-200 bg-emerald-50 text-emerald-700"
-                  }`}
+                  {selectedNode.isLegacyAblation && (
+                    <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                      Legacy ablation
+                    </span>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setPopoutNodeId(selectedNode.id)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-[11px] font-semibold text-slate-700 hover:bg-slate-100 transition"
                 >
-                  {selectedNode.category === "shap_positive"
-                    ? "Raises predicted glucose"
-                    : "Lowers predicted glucose"}
-                </span>
-                {selectedNode.isLegacyAblation && (
-                  <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
-                    Legacy ablation
-                  </span>
-                )}
+                  <Maximize2 className="h-3 w-3" />
+                  Pop out details
+                </button>
               </div>
 
               <dl className="grid grid-cols-2 gap-1.5 text-xs">
@@ -1302,7 +1484,7 @@ export function PatientKnowledgeGraphPanel({
                         selectedNode.shapValue >= 0 ? "text-rose-700" : "text-emerald-700"
                       }`}
                     >
-                      {`${selectedNode.shapValue >= 0 ? "+" : ""}${selectedNode.shapValue.toFixed(1)} mg/dL`}
+                      {formatSignedMgDl(selectedNode.shapValue)}
                     </dd>
                   </div>
                 )}
@@ -1468,6 +1650,217 @@ export function PatientKnowledgeGraphPanel({
           <span className="h-2 w-2 rounded-full bg-emerald-500" /> SHAP &minus; Lowers
         </span>
       </div>
+
+      {/* Pop-out Prediction & SHAP Detail Modal */}
+      {popoutNode && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"
+          onClick={() => setPopoutNodeId("")}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label={
+              popoutNode.category === "prediction"
+                ? `${popoutNode.id} prediction details`
+                : `${popoutNode.featureLabel || popoutNode.label} SHAP details`
+            }
+            data-testid="prediction-shap-popout"
+            className="max-w-lg w-full max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4 text-xs"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {popoutNode.category === "prediction" ? (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      <h3 className="text-sm font-bold text-slate-900">{popoutNode.id}</h3>
+                      {popoutNode.horizonMin !== undefined && (
+                        <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-semibold text-slate-700">
+                          {`+${popoutNode.horizonMin} min`}
+                        </span>
+                      )}
+                      {popoutNode.engine && (
+                        <span className="rounded-full border border-blue-200 bg-blue-50 px-2 py-0.5 text-[10px] font-semibold text-blue-800">
+                          {popoutNode.engine}
+                        </span>
+                      )}
+                      {popoutNode.isLegacyAblation && (
+                        <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Legacy ablation
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-xs leading-5 text-slate-600">{popoutNode.description}</p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPopoutNodeId("")}
+                    aria-label="Close prediction details"
+                    title="Close prediction details"
+                    className="shrink-0 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <dl className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                  {popoutNode.predictedGlucoseMgDl !== undefined && (
+                    <div>
+                      <dt className="text-slate-400">Predicted glucose</dt>
+                      <dd className="font-bold text-blue-900">
+                        {`${popoutNode.predictedGlucoseMgDl.toFixed(1)} mg/dL`}
+                      </dd>
+                    </div>
+                  )}
+                  {popoutNode.baseValueMgDl !== undefined && (
+                    <div>
+                      <dt className="text-slate-400">Base value</dt>
+                      <dd className="font-semibold text-slate-800">
+                        {`${popoutNode.baseValueMgDl.toFixed(1)} mg/dL`}
+                      </dd>
+                    </div>
+                  )}
+                  {popoutNode.predictedGlucoseMgDl !== undefined &&
+                    popoutNode.baseValueMgDl !== undefined && (
+                      <div>
+                        <dt className="text-slate-400">Net change</dt>
+                        <dd
+                          className={`font-bold ${
+                            popoutNode.predictedGlucoseMgDl - popoutNode.baseValueMgDl >= 0
+                              ? "text-rose-700"
+                              : "text-emerald-700"
+                          }`}
+                        >
+                          {formatSignedMgDl(
+                            popoutNode.predictedGlucoseMgDl - popoutNode.baseValueMgDl,
+                          )}
+                        </dd>
+                      </div>
+                    )}
+                  {popoutNode.createdAt && (
+                    <div>
+                      <dt className="text-slate-400">Saved at</dt>
+                      <dd className="font-semibold text-slate-700">
+                        {formatIsoTimestamp(popoutNode.createdAt)}
+                      </dd>
+                    </div>
+                  )}
+                  <PredictionTelemetryItems node={popoutNode} />
+                </dl>
+
+                {popoutNode.eventSummary && (
+                  <div className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3">
+                    <p className="text-[10px] font-semibold uppercase tracking-wide text-slate-400">
+                      Recorded scenario / events
+                    </p>
+                    <p className="mt-1 whitespace-pre-line text-xs leading-5 text-slate-700">
+                      {popoutNode.eventSummary}
+                    </p>
+                  </div>
+                )}
+
+                {popoutNode.rankedFeatures && popoutNode.rankedFeatures.length > 0 ? (
+                  <RankedShapFeatureList
+                    features={popoutNode.rankedFeatures}
+                    showImpactSummary
+                    showPolarityCounts
+                  />
+                ) : (
+                  <LegacyShapNotice />
+                )}
+              </>
+            ) : (
+              <>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-1.5">
+                      {popoutNode.rank !== undefined && (
+                        <span className="rounded-full border border-slate-200 bg-slate-50 px-2 py-0.5 text-[10px] font-bold text-slate-700">
+                          {`Rank #${popoutNode.rank}`}
+                        </span>
+                      )}
+                      <span
+                        className={`rounded-full border px-2 py-0.5 text-[10px] font-semibold ${
+                          popoutNode.category === "shap_positive"
+                            ? "border-rose-200 bg-rose-50 text-rose-700"
+                            : "border-emerald-200 bg-emerald-50 text-emerald-700"
+                        }`}
+                      >
+                        {popoutNode.category === "shap_positive"
+                          ? "Raises predicted glucose"
+                          : "Lowers predicted glucose"}
+                      </span>
+                      {popoutNode.isLegacyAblation && (
+                        <span className="rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-800">
+                          Legacy ablation
+                        </span>
+                      )}
+                    </div>
+                    <h3 className="text-sm font-bold text-slate-900">
+                      {popoutNode.featureLabel || popoutNode.label}
+                    </h3>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setPopoutNodeId("")}
+                    aria-label="Close prediction details"
+                    title="Close prediction details"
+                    className="shrink-0 rounded-lg border border-slate-200 bg-white p-1.5 text-slate-500 hover:bg-slate-100 hover:text-slate-800 transition"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+
+                <dl className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
+                  {popoutNode.shapValue !== undefined && (
+                    <div>
+                      <dt className="text-slate-400">SHAP impact</dt>
+                      <dd
+                        className={`text-sm font-bold ${
+                          popoutNode.shapValue >= 0 ? "text-rose-700" : "text-emerald-700"
+                        }`}
+                      >
+                        {formatSignedMgDl(popoutNode.shapValue)}
+                      </dd>
+                    </div>
+                  )}
+                  {popoutNode.parentPredictionId && (
+                    <div>
+                      <dt className="text-slate-400">Parent prediction</dt>
+                      <dd className="font-semibold text-slate-800">
+                        {popoutNode.parentPredictionId}
+                      </dd>
+                    </div>
+                  )}
+                </dl>
+
+                {popoutNode.impactSummary && (
+                  <p className="rounded-xl border border-slate-200/80 bg-slate-50/50 p-3 text-xs leading-5 text-slate-700">
+                    {popoutNode.impactSummary}
+                  </p>
+                )}
+
+                {popoutNode.parentPredictionId && (
+                  <div className="flex justify-end pt-1">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const parentId = popoutNode.parentPredictionId!;
+                        setSelectedNodeId(parentId);
+                        setPopoutNodeId(parentId);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-blue-200 bg-blue-50 px-3 py-2 text-xs font-bold text-blue-900 hover:bg-blue-100 transition"
+                    >
+                      {`Inspect full ${popoutNode.parentPredictionId} ranking`}
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

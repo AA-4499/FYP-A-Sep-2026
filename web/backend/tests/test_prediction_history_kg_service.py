@@ -236,6 +236,48 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
         shap_nodes = [d for d in nodes_by_id.values() if d["kind"] == "ShapFeature"]
         self.assertTrue(all(d["isLegacyAblation"] for d in shap_nodes))
 
+    def test_pre_shap_prediction_passes_telemetry_without_fabricating_shap(self):
+        pre_shap_row = {
+            "id": "pre-shap-uuid-1",
+            "patient_id": "record-a",
+            "created_at": "2026-11-28T07:30:00Z",
+            "event_summary": "Pre-SHAP meal scenario: 40 g carbs",
+            "engine": "gru",
+            "model_sha256": "c" * 64,
+            "output": {
+                "patient_id": "record-a",
+                "horizon_hours": 4,
+                "latest_glucose": 118.4,
+                "baseline_end": 132.5,
+                "scenario_end": 158.9,
+                "scenario_enabled": True,
+                "exposure": {"iob_units": 0.0},
+            },
+        }
+        res = history_kg.build_prediction_history_shap_elements("record-a", rows=[pre_shap_row])
+        self.assertEqual(1, res["prediction_history_count"])
+        self.assertEqual(0, res["shap_feature_count"])
+
+        nodes_by_id = {n["data"]["id"]: n["data"] for n in res["nodes"]}
+        pred_node = nodes_by_id["predict_result_1"]
+        self.assertEqual([], pred_node["rankedFeatures"])
+        self.assertFalse(pred_node["isLegacyAblation"])
+        self.assertAlmostEqual(118.4, pred_node["latestGlucoseMgDl"], places=4)
+        self.assertAlmostEqual(132.5, pred_node["baselineEndMgDl"], places=4)
+        self.assertAlmostEqual(158.9, pred_node["scenarioEndMgDl"], places=4)
+        self.assertIs(True, pred_node["scenarioEnabled"])
+        self.assertEqual(0.0, pred_node["iobUnits"])
+
+        # Absent telemetry fields on a minimal row must stay omitted rather than fabricated.
+        minimal_row = _shap_row(1)
+        minimal_res = history_kg.build_prediction_history_shap_elements("record-a", rows=[minimal_row])
+        minimal_pred = {n["data"]["id"]: n["data"] for n in minimal_res["nodes"]}["predict_result_1"]
+        self.assertNotIn("latestGlucoseMgDl", minimal_pred)
+        self.assertNotIn("iobUnits", minimal_pred)
+        self.assertNotIn("scenarioEnabled", minimal_pred)
+        self.assertAlmostEqual(135.0, minimal_pred["baselineEndMgDl"], places=4)
+        self.assertAlmostEqual(161.0, minimal_pred["scenarioEndMgDl"], places=4)
+
     def test_fail_soft_when_supabase_unconfigured_or_unavailable(self):
         with patch.object(history_kg, "supabase_config", side_effect=history_kg.SupabaseStorageError("not configured")):
             res = history_kg.build_prediction_history_shap_elements("record-a")

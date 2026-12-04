@@ -6,11 +6,15 @@ import {
   ClipboardList,
   ExternalLink,
   FilePlus2,
+  Maximize2,
   Network,
   RefreshCw,
+  RotateCcw,
   Search,
   ShieldCheck,
   Workflow,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { getSupabaseClient } from "../lib/supabase";
 import { getKnowledgeGraphApiUrl } from "../lib/knowledgeGraphApi";
@@ -373,6 +377,36 @@ export const ClinicalOntologyView: React.FC = () => {
   const currentLoading = activeTab === "concepts" ? clinicalGraphLoading : activeTab === "sources" ? sourcesLoading : false;
   const currentError = activeTab === "concepts" ? clinicalGraphError : activeTab === "sources" ? sourcesError : "";
 
+  const zoomBy = (factor: number) => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    const minZoom = typeof cy.minZoom === "function" ? cy.minZoom() : 0.4;
+    const maxZoom = typeof cy.maxZoom === "function" ? cy.maxZoom() : 2.4;
+    const next = Math.max(minZoom, Math.min(maxZoom, cy.zoom() * factor));
+    if (typeof cy.width === "function" && typeof cy.height === "function") {
+      cy.zoom({ level: next, renderedPosition: { x: cy.width() / 2, y: cy.height() / 2 } });
+    } else {
+      cy.zoom(next);
+    }
+  };
+
+  const handleFitGraphView = () => {
+    const cy = cyRef.current;
+    if (!cy) return;
+    cy.fit(cy.elements(":visible"), 32);
+  };
+
+  const handleResetGraphView = () => {
+    setSearch("");
+    setSelectedNodeId(nodes[0]?.id || "");
+    const cy = cyRef.current;
+    if (cy) {
+      cy.nodes().style("display", "element");
+      cy.edges().style("display", "element");
+      cy.fit(cy.elements(), 32);
+    }
+  };
+
   return (
     <section className="space-y-5" data-testid="clinical-ontology-view">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-start lg:justify-between">
@@ -633,8 +667,46 @@ export const ClinicalOntologyView: React.FC = () => {
                 aria-label="Interactive shared clinical concept graph"
                 className="h-[450px] w-full bg-slate-50/70 sm:h-[520px]"
               />
+              <div className="absolute top-3 right-3 z-10 flex items-center gap-1 rounded-xl border border-slate-200/90 bg-white/95 p-1 shadow-sm backdrop-blur-sm">
+                <button
+                  type="button"
+                  onClick={() => zoomBy(1.25)}
+                  aria-label="Zoom in"
+                  title="Zoom in"
+                  className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => zoomBy(0.8)}
+                  aria-label="Zoom out"
+                  title="Zoom out"
+                  className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleFitGraphView}
+                  aria-label="Fit graph"
+                  title="Fit graph"
+                  className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+                >
+                  <Maximize2 className="h-3.5 w-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={handleResetGraphView}
+                  aria-label="Reset graph"
+                  title="Reset graph"
+                  className="rounded-lg p-1.5 text-slate-600 hover:bg-slate-100 hover:text-slate-900 transition"
+                >
+                  <RotateCcw className="h-3.5 w-3.5" />
+                </button>
+              </div>
               {(clinicalGraphLoading || nodes.length === 0) && (
-                <div className="absolute inset-0 flex items-center justify-center bg-white/70 p-6 text-center text-sm text-slate-500">
+                <div className="absolute inset-0 z-20 flex items-center justify-center bg-white/70 p-6 text-center text-sm text-slate-500">
                   {clinicalGraphLoading
                     ? "Loading clinical ontology…"
                     : "No clinical concepts were returned. Seed the shared clinical concept graph in Neo4j Aura."}
@@ -647,16 +719,7 @@ export const ClinicalOntologyView: React.FC = () => {
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  setSearch("");
-                  setSelectedNodeId(nodes[0]?.id || "");
-                  const cy = cyRef.current;
-                  if (cy) {
-                    cy.nodes().style("display", "element");
-                    cy.edges().style("display", "element");
-                    cy.fit(cy.elements(), 32);
-                  }
-                }}
+                onClick={handleResetGraphView}
                 className="text-xs font-semibold text-teal-800 hover:underline"
               >
                 Reset view

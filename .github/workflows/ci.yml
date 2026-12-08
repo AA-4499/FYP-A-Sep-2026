@@ -71,3 +71,54 @@ jobs:
 
       - name: Build
         run: npm run build
+
+  hygiene:
+    name: Honesty and repo hygiene checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Check deployment-truth prohibited claims in backend
+        run: |
+          if grep -rniE --exclude-dir=tests "auroc|xgboost|bilstm" web/backend; then
+            echo "ERROR: Prohibited unverified model/metric terms (auroc/xgboost/bilstm) found in web/backend (tests excluded)."
+            exit 1
+          fi
+          echo "OK: No prohibited claim terms found in web/backend (tests excluded)."
+
+      - name: Check for tracked .env secret files
+        run: |
+          tracked_env=$(git ls-files | grep -E '(^|/)\.env($|\.)' | grep -vE '^((\.env\.example)|(web/frontend/\.env\.example)|(web/backend/\.env\.example)|(knowledge_graph/patient_kg/\.env\.example)|(models/training/\.env\.example))$' || true)
+          if [ -n "$tracked_env" ]; then
+            echo "ERROR: Tracked .env file(s) outside approved .env.example templates detected:"
+            echo "$tracked_env"
+            exit 1
+          fi
+          echo "OK: Only approved .env.example templates are tracked."
+
+      - name: Validate GitHub workflow and issue template YAML syntax
+        run: |
+          python -c "import yaml" 2>/dev/null || pip install --quiet pyyaml
+          python - <<'PY'
+          import pathlib
+          import sys
+          import yaml
+
+          paths = sorted(
+              list(pathlib.Path(".github/workflows").glob("*.yml"))
+              + list(pathlib.Path(".github/ISSUE_TEMPLATE").glob("*.yml"))
+          )
+          if not paths:
+              print("ERROR: No YAML files found to validate.")
+              sys.exit(1)
+          for path in paths:
+              with path.open("r", encoding="utf-8") as fh:
+                  yaml.safe_load(fh)
+              print(f"OK: {path}")
+          PY

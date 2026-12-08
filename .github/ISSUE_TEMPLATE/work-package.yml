@@ -1,0 +1,114 @@
+name: Work Package (WP)
+description: Track a scoped FYP-B work package with clear ownership, boundaries, and verifiable acceptance criteria.
+title: "[WP-X] <Short descriptive title>"
+labels:
+  - work-package
+body:
+  - type: dropdown
+    id: wp_id
+    attributes:
+      label: WP ID
+      description: Select the Work Package ID this issue tracks.
+      options:
+        - WP-0 (Day-0 Governance)
+        - WP-1 (KG Evidence Curation & Guardrail Backend)
+        - WP-2 (Time-Shifted CGM Research Replay)
+        - WP-3 (Grouped Temporal LIME & Multi-Horizon XAI)
+        - WP-4 (XAI Faithfulness Benchmarks)
+        - WP-5 (Workbench XAI & Replay UI)
+        - WP-6 (Auth, Admin Replay Controls & Ops)
+        - WP-7 (FYP-B Report, Ethics, Usability Study & Closeout)
+    validations:
+      required: true
+
+  - type: dropdown
+    id: primary_owner
+    attributes:
+      label: Primary Owner
+      description: Member responsible for delivering the implementation and pre-push checks.
+      options:
+        - "@AA-49"
+        - "@elijahtan05-eng"
+        - "@FZhen2450"
+        - "@bjitheng"
+        - "@jody-05"
+    validations:
+      required: true
+
+  - type: dropdown
+    id: co_owner_reviewer
+    attributes:
+      label: Co-owner / Reviewer
+      description: Assigned reviewer (one approval required; Andy @AA-49 merges).
+      options:
+        - "@AA-49"
+        - "@elijahtan05-eng"
+        - "@FZhen2450"
+        - "@bjitheng"
+        - "@jody-05"
+    validations:
+      required: true
+
+  - type: input
+    id: active_weeks
+    attributes:
+      label: Active Weeks
+      description: Planned FYP-B execution window (e.g., Weeks 1-3).
+      placeholder: "Weeks 1-2"
+    validations:
+      required: true
+
+  - type: textarea
+    id: module_file_boundary
+    attributes:
+      label: Module / File Boundary
+      description: Exact directories and files owned by this WP, plus explicit out-of-scope paths.
+      placeholder: |
+        In scope:
+        - path/to/module_a
+        - path/to/test_a
+
+        Out of scope (do not modify here):
+        - path/to/other_wp_files
+    validations:
+      required: true
+
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: Dependencies
+      description: Upstream WP issues, API/schema contracts, or Handoff Receipt issues required before start/merge.
+      placeholder: |
+        - Upstream WPs: #...
+        - Contracts / Receipts: #... (or None)
+    validations:
+      required: true
+
+  - type: textarea
+    id: acceptance_checklist
+    attributes:
+      label: Acceptance Checklist
+      description: Concrete, verifiable deliverables and required test/honesty checks.
+      value: |
+        - [ ] Implementation stays strictly within declared Module/File Boundary
+        - [ ] Unit/integration tests added and passing (`unittest` / `npm test`)
+        - [ ] `docs/deployment-truth.md` honesty and fail-closed invariants verified
+        - [ ] Handoff Receipt linked (if off-repo artifacts produced/consumed)
+        - [ ] 2-Gate PR review approved and merged cleanly to `main`
+    validations:
+      required: true
+
+  - type: textarea
+    id: milestone_update_log
+    attributes:
+      label: 3-Line Milestone Update Log
+      description: Post concise 3-line comments on this issue at Started, Handoff Ready, and Verified milestones.
+      value: |
+        Post a 3-line comment at each milestone using this format:
+        ```text
+        Milestone: <Started | Handoff Ready | Verified>
+        Status/Artifacts: <branch or PR # / handoff receipt # / check counts>
+        Next/Blocker: <next action or None>
+        ```
+    validations:
+      required: false

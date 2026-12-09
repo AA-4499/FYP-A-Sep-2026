@@ -20,7 +20,7 @@ For a single input window and target horizon:
 1. Resolve the feature-group schema from the model dimensions: Standard v3 uses `input_dim=14, future_dim=10`; Integrated v3 uses `input_dim=15, future_dim=17`. Both use `static_dim=4`.
 2. Build binary coalition masks of shape `(n_samples, n_groups)`. The all-ones mask is the explained instance; the all-zeros mask is the reference instance. The reference is the same model input with every group's history, static, and future channels replaced using the baseline policy in Section 3.
 3. Evaluate the frozen GRU for every masked input at the selected horizon. Keep the prediction unit as mg/dL.
-4. Weight each coalition by its distance from the all-ones mask using the exponential kernel with `kernel_width = 0.75 * sqrt(n_groups)`.
+4. Let `d` be the Euclidean distance between a binary coalition mask and the all-ones mask (equivalently, the square root of the number of excluded groups). Weight it with `exp(-(d / kernel_width)^2)`, where `kernel_width = 0.75 * sqrt(n_groups)`.
 5. Fit a weighted Ridge surrogate with `alpha=1.0`, including an intercept. Return each group's coefficient, the surrogate's prediction at the explained mask, the GRU prediction, and local weighted R-squared.
 6. Use a caller-provided integer seed for reproducible perturbation sampling. Include the effective seed and sample count in the response.
 
@@ -120,12 +120,15 @@ One result is returned per requested horizon. Attribution coefficients are in mg
       "local_weighted_r2": 0.91,
       "local_weighted_mae_mg_dl": 2.8,
       "attributions": [
-        {
-          "feature_key": "planned_carbohydrates",
-          "label": "Planned Carbohydrates",
-          "coefficient_mg_dl": 8.7,
-          "rank": 1
-        }
+        {"feature_key": "planned_carbohydrates", "label": "Planned Carbohydrates", "coefficient_mg_dl": 8.7, "rank": 1},
+        {"feature_key": "planned_bolus_insulin", "label": "Planned Bolus Insulin", "coefficient_mg_dl": 2.1, "rank": 2},
+        {"feature_key": "recent_glucose", "label": "Recent Glucose Trend", "coefficient_mg_dl": 1.2, "rank": 3},
+        {"feature_key": "historical_bolus_iob", "label": "Historical Insulin (IOB)", "coefficient_mg_dl": -0.8, "rank": 4},
+        {"feature_key": "planned_activity", "label": "Planned Physical Activity", "coefficient_mg_dl": 0.5, "rank": 5},
+        {"feature_key": "time_of_day", "label": "Time of Day", "coefficient_mg_dl": 0.3, "rank": 6},
+        {"feature_key": "planned_macros", "label": "Planned Protein/Fat/Fiber", "coefficient_mg_dl": -0.2, "rank": 7},
+        {"feature_key": "recorded_meal_history", "label": "Recorded Meal History", "coefficient_mg_dl": 0.1, "rank": 8},
+        {"feature_key": "demographics", "label": "Demographics (Age/BMI)", "coefficient_mg_dl": 0.0, "rank": 9}
       ]
     }
   ],
@@ -133,7 +136,7 @@ One result is returned per requested horizon. Attribution coefficients are in mg
 }
 ```
 
-All nine groups must appear in every horizon result, including zero-valued coefficients. Sort by descending absolute coefficient for display while retaining a stable tie-break by the normative group order. `baseline_prediction_mg_dl` is the GRU output with all groups masked off; `surrogate_prediction_mg_dl` is the fitted local model's output at the all-ones coalition. The `local_weighted_r2` and `local_weighted_mae_mg_dl` describe surrogate fidelity on the sampled neighborhood, not forecast accuracy.
+Every group defined by the selected schema must appear in every horizon result, including zero-valued coefficients (7 for Standard v3; 9 for Integrated v3). Sort by descending absolute coefficient for display while retaining a stable tie-break by the normative group order. `baseline_prediction_mg_dl` is the GRU output with all groups masked off; `surrogate_prediction_mg_dl` is the fitted local model's output at the all-ones coalition. The `local_weighted_r2` and `local_weighted_mae_mg_dl` describe surrogate fidelity on the sampled neighborhood, not forecast accuracy.
 
 For Standard v3, set `schema` to `standard_v3`, use its 7 ordered keys, and report dimensions 14/4/10. `kernel_width` is 1.9843 (unrounded internal value `0.75 * sqrt(7)`); for Integrated v3 it is 2.25.
 

@@ -60,7 +60,7 @@ docs/planning/3-month-pre-fypb-plan.md (week-by-week tasks, reviewers, replay co
 | WP-7 | FYP-B Report, Ethics, Usability Study & Closeout | `@AA-49` (lead) / `@FZhen2450` (XAI sections) | #WP7 |
 
 ## Review rule
-One approval from a non-author (CODEOWNERS owner) + green CI. Andy merges; after 48 h waiting, the approving reviewer may merge and note it on the WP issue.
+One approval from a non-author (CODEOWNERS owner) + green CI. Andy merges; the approving reviewer may merge only under the 48-hour fallback in CONTRIBUTING.md §4.1.
 
 ## External-decision log
 Log within 24 h: `Date | Participants | Decision | Affected WPs`.
@@ -109,7 +109,8 @@ None (blocks protected-`main` merges for all other WPs); master issue #EPIC
 
 ### Acceptance Checklist
 - [ ] Governance pack merged (CODEOWNERS uses `@AA-49`, never the `AA-4499` org)
-- [ ] `main-protection` ruleset active: 1 approval, Code Owner review, 3 required CI checks (CONTRIBUTING §6)
+- [ ] `main-protection` ruleset **activated in GitHub settings** (not just documented) right after the governance PR merges: 1 approval, Code Owner review, 3 required CI checks (CONTRIBUTING §6); screenshot or settings link posted on this issue
+- [ ] Master Coordination Issue created from this seed pack and linked here
 - [ ] All five accounts confirmed to have write access (CODEOWNERS ignores others)
 - [ ] Fa Zhen's fork-only work moved onto branches of `AA-4499/FYP-A-Sep-2026`
 - [ ] Boon's `boonjitheng05@gmail.com` and Jody's `jodylaw0714@gmail.com` verified on `bjitheng` / `jody-05` (CONTRIBUTING §1.2)

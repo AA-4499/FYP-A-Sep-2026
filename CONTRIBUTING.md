@@ -163,7 +163,7 @@ python -c "import pathlib, yaml; [yaml.safe_load(p.read_text(encoding='utf-8')) 
 
 ## 4. PR Review Matrix
 
-Every PR to `main` needs **one approval** from someone other than the author (normally the CODEOWNERS owner of the touched paths), plus green CI. Andy (`@AA-49`) merges. If an approved PR with green CI waits **48 hours** for a merge, the approving reviewer may merge it and note this on the WP issue. Boon and Jody have no tasks in `W1–W4` and join reviews from `W5` (Mon 4 Jan 2027). Week-by-week reviewers are in [`docs/planning/3-month-pre-fypb-plan.md`](docs/planning/3-month-pre-fypb-plan.md), Section 4.
+Every PR to `main` needs **one approval** from someone other than the author (normally the CODEOWNERS owner of the touched paths), plus green CI. Andy (`@AA-49`) is the default merger; the only exception is the 48-hour fallback in §4.1. Boon and Jody have no tasks in `W1–W4` and join reviews from `W5` (Mon 4 Jan 2027). Week-by-week reviewers are in [`docs/planning/3-month-pre-fypb-plan.md`](docs/planning/3-month-pre-fypb-plan.md), Section 4.
 
 | WP ID | Scope | Primary Owner | Default Reviewer |
 | --- | --- | --- | --- |
@@ -175,6 +175,23 @@ Every PR to `main` needs **one approval** from someone other than the author (no
 | `WP-5` | Workbench XAI & Replay UI (`W5–W12`) | `@jody-05` / `@bjitheng` (guardrail banner) | `@bjitheng` ↔ `@jody-05` |
 | `WP-6` | Auth, Admin Replay Controls & Ops (`W5–W12`) | `@bjitheng` | `@elijahtan05-eng` / `@AA-49` |
 | `WP-7` | FYP-B Report, Ethics, Usability Study & Closeout | `@AA-49` / `@FZhen2450` (XAI sections) | `@elijahtan05-eng` |
+
+### 4.1 Merge Authority
+
+**Default:** Andy (`@AA-49`) merges every PR into `main`, except his own PRs, which their approving reviewer merges.
+
+**48-hour fallback:** the approving reviewer of a PR (never its author) may merge it themselves only when **all** of these are true:
+1. Their approval is on the PR's **current head commit** (no commits pushed after it).
+2. All three required checks are green on that head: `Backend API tests`, `Frontend typecheck, tests and build`, `Honesty and repo hygiene checks`.
+3. No review is in "Changes requested" state and every conversation is resolved.
+4. They pinged `@AA-49` on the PR after approving, and **48 hours** have passed since that ping with no reply from Andy.
+5. The PR is not stacked on an unmerged PR (its base is `main`, or its upstream PR has already merged).
+
+The merger then comments on the WP issue: `Merged under §4.1 fallback: PR #N, pinged <date>`. Andy can revert within 24 hours if needed.
+
+**What the ruleset enforces vs. what is team convention:** the `main` ruleset (§6) enforces one approval, code-owner review, the three checks and resolved conversations. It does **not** restrict *who* clicks merge: any member with write access can merge a PR that passes it. "Andy merges" and the §4.1 conditions are a team rule, checked at the W12 closeout audit, not a GitHub setting.
+
+**Stacked PRs:** CI runs on every PR whatever its base. A stacked PR merges only after its upstream PR has merged and it has been retargeted to `main`.
 
 ### Efficiency & Quality Rules
 

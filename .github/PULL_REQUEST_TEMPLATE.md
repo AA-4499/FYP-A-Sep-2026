@@ -18,7 +18,7 @@
 ## Reviewer Assignment & Efficiency Gate
 
 - **Assigned Reviewer (1 approval required, see plan Section 4):** @<!-- AA-49 | elijahtan05-eng | FZhen2450 | bjitheng | jody-05 -->
-- **Merger:** @AA-49 <!-- if an approved, green PR waits 48h, the approving reviewer may merge and note it on the WP issue -->
+- **Merger:** @AA-49 <!-- reviewer may merge only under the 48-hour fallback in CONTRIBUTING.md §4.1 -->
 - [ ] **Single-WP Scope & Size Target:** Scoped to one WP only; net non-generated diff is `~<=400 LOC` (if >400 LOC, justify split/stack plan below).
 - [ ] **48h Review SLA:** PR is ready for review, CI checks are green, and reviewers are tagged.
 - [ ] **Clean Commit History:** Checkpoint/WIP noise squashed into logical commits (no `wip`, `tmp`, or merge-from-main clutter).

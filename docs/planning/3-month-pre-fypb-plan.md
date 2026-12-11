@@ -51,7 +51,7 @@ Every member's code, PRs, UI labels, and report text must satisfy [docs/deployme
 | **Boon** | `@bjitheng` | **W5–W12** (from Mon 4 Jan 2027). No December tasks. | **Auth, Admin & Ops Lead (`WP-6`).** Owns `/xai-compare` and `/whatif-guardrails` auth hardening, Admin replay controls, `WhatIfGuardrailBanner.tsx` `[Planned]` (Doctor-only UI), Supabase RLS/anon-key audits, and Render/Vercel `deployment-truth.md` checks. | Account setting only (can be done any time, ideally in W1): commits from `boonjitheng05@gmail.com` currently resolve to GitHub user `yheng05`, not `bjitheng`. Verify both emails on the one account Boon will keep. |
 | **Jody** | `@jody-05` | **W5–W12** (from Mon 4 Jan 2027). No December tasks. | **Replay Data & Workbench UI Lead (`WP-2` + `WP-5`).** Owns the time-shifted CGM replay tables/view/RPC and preload script, `LiveReplayStatusBadge.tsx` `[Planned]`, auto-refreshing CGM/AGP views, and `XaiComparisonPanel.tsx` `[Planned]`. | Account setting only: verify `jodylaw0714@gmail.com` on `jody-05` so past commits are credited. |
 
-**Merge policy.** Andy (`@AA-49`) merges approved PRs. If an approved PR with green CI has waited **48 hours** for a merge, the approving reviewer may merge it and note this on the WP issue. Andy's own PRs are approved by Elijah (or by Fa Zhen for `models/xai/` work) and are never self-approved.
+**Merge policy.** Andy (`@AA-49`) merges approved PRs. The approving reviewer may merge instead only under the 48-hour fallback, whose exact conditions are in [CONTRIBUTING.md §4.1](../../CONTRIBUTING.md#41-merge-authority) (approval on the current head, all checks green, no open change requests, Andy pinged 48 h earlier with no reply, not stacked on an unmerged PR). Andy's own PRs are approved by Elijah (or by Fa Zhen for `models/xai/` work) and are never self-approved.
 
 ---
 
@@ -268,7 +268,7 @@ Individual member marks and FYP-B readiness require **observable GitHub artifact
 1. **External-Decision Log Rule:** Any architectural, clinical, or scope decision made on WhatsApp, Microsoft Teams, or in supervisor meetings becomes valid **only** once logged as a comment on the Master Coordination Issue or the relevant `WP-0..WP-7` GitHub Issue.
 2. **Traceable PRs & Linked Issues:** Every merged PR uses the PR template (`WP ID`, linked `Closes/Refs #...`, exact `deployment-truth.md` checklist, and test output) on an authorized branch (`feature/<wp>-*`, `fix/<wp>-*`, `docs/*`, `research/*`).
 3. **Peer Review Participation:**
-   - Every PR has one approving reviewer other than its author (Section 4 tables); `@AA-49` merges, with the 48-hour fallback in Section 2. Andy's PRs are approved by `@elijahtan05-eng` (or `@FZhen2450` for `models/xai/`).
+   - Every PR has one approving reviewer other than its author (Section 4 tables); `@AA-49` merges, with the 48-hour fallback in CONTRIBUTING.md §4.1. Andy's PRs are approved by `@elijahtan05-eng` (or `@FZhen2450` for `models/xai/`).
    - Every active member completes assigned peer reviews and logs 3-line milestone updates (`started` / `handoff ready` / `verified`) on their owned WP issues.
 4. **Automated Test & Evidence Ownership:**
    - Python changes include `web/backend/tests/test_*.py` passing under `python -m unittest discover -s web/backend/tests -v`.

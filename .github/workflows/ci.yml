@@ -6,11 +6,8 @@ on:
       - main
       - TrainingModel
       - KnowledgeGraph
+  # No branch filter: CI runs on every PR, including stacked PRs whose base is a feature branch.
   pull_request:
-    branches:
-      - main
-      - TrainingModel
-      - KnowledgeGraph
 
 permissions:
   contents: read

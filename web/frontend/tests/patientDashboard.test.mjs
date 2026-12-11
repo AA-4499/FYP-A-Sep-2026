@@ -80,63 +80,72 @@ test('new accounts retain empty measurements, predictions, and sensor data', () 
 async function componentModule(name) {
   const source = readFileSync(new URL(`../src/components/${name}.tsx`, import.meta.url), 'utf8');
   let { outputText } = ts.transpileModule(source, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext, jsx: ts.JsxEmit.React } });
-  outputText = outputText.replace(/from (['"])(react|lucide-react)\1/g, (_, quote, specifier) => `from ${JSON.stringify(import.meta.resolve(specifier))}`);
-  // The finalized DashboardView imports Recharts. Stub chart primitives in this SSR content test.
-  const rechartsStub = `export const CartesianGrid = () => null; export const Line = () => null; export const LineChart = () => null; export const ReferenceArea = () => null; export const ReferenceLine = () => null; export const ResponsiveContainer = () => null; export const Tooltip = () => null; export const XAxis = () => null; export const YAxis = () => null;`;
-  const rechartsUrl = `data:text/javascript;base64,${Buffer.from(rechartsStub).toString('base64')}`;
-  outputText = outputText.replace(/from (['"])recharts\1/g, 'from "' + rechartsUrl + '"');
-  const clinicalDataStub = `export const clinicalValue = (value, unit = "") => Number.isFinite(value) ? String(value) + (unit ? " " + unit : "") : "Not recorded";`;
-  const clinicalDataUrl = `data:text/javascript;base64,${Buffer.from(clinicalDataStub).toString('base64')}`;
-  outputText = outputText.replace(/from (['"])\.\.\/lib\/clinicalData\1/g, 'from "' + clinicalDataUrl + '"');
-  const dashboardOverviewStub = `export const dashboardDate = () => "Recorded date"; export const glucoseOverview = (rows = []) => ({ rows, recent: rows, latest: rows.length ? rows[rows.length - 1] : null, low: 0, inRange: 0, high: 0, mean: NaN });`;
-  const dashboardOverviewUrl = `data:text/javascript;base64,${Buffer.from(dashboardOverviewStub).toString('base64')}`;
-  outputText = outputText.replace(/from (['"])\.\.\/lib\/dashboardOverview\1/g, 'from "' + dashboardOverviewUrl + '"');
+  outputText = outputText.replace(/from (['"])(react|lucide-react|recharts)\1/g, (_, quote, specifier) => `from ${JSON.stringify(import.meta.resolve(specifier))}`);
+  for (const name of ['clinicalData', 'dashboardOverview']) {
+    const lib = readFileSync(new URL(`../src/lib/${name}.ts`, import.meta.url), 'utf8');
+    const compiled = ts.transpileModule(lib, { compilerOptions: { target: ts.ScriptTarget.ES2020, module: ts.ModuleKind.ESNext } }).outputText;
+    const uri = 'data:text/javascript;base64,' + Buffer.from(compiled).toString('base64');
+    outputText = outputText.replaceAll('"../lib/' + name + '"', JSON.stringify(uri));
+  }
   return import(`data:text/javascript;base64,${Buffer.from(outputText).toString('base64')}`);
 }
 
 test('Patient Home retains recorded information and hides Doctor-only simulation', async () => {
   const { DashboardView } = await componentModule('DashboardView');
   const html = renderToStaticMarkup(React.createElement(DashboardView, { patient: toDashboardPatient(unlinked), selfService: true, onNavigate() {} }));
-  for (const title of ['Last recorded glucose', 'Glucose trend', 'Glucose range', 'Other health results']) assert.ok(html.includes(title), title);
+  for (const title of ['Glucose trend', 'Glucose range', 'Other health results', 'No CGM readings available']) assert.ok(html.includes(title), title);
   assert.doesNotMatch(html, /NaN|62%|Patient 2000|Patients 2000|Prototype:/);
-  assert.doesNotMatch(html, /What-if simulation|Open prediction and what-if|Simulated HbA1c/);
+  assert.doesNotMatch(html, /What-if simulation|Open digital twin|Current risk|Simulated HbA1c/);
 });
 
-test('Patient sidebar retains the original navigation without a care-team switch', async () => {
+test('Patient sidebar retains the core health navigation without profile/settings clutter or care-team switch', async () => {
   const { Sidebar } = await componentModule('Sidebar');
   const html = renderToStaticMarkup(React.createElement(Sidebar, { mode: 'patient', activeModule: 'patient_home', selfService: true, onSelectModule() {}, onReturnToCareTeam() {} }));
-  for (const label of ['Home', 'My profile', 'My health', 'My digital twin', 'My recommendations', 'Reports']) assert.ok(html.includes(label), label);
-  assert.doesNotMatch(html, /Doctor dashboard|ShanghaiT2DM Cohort|Risk prediction/);
+  for (const label of ['Home', 'My health', 'My digital twin', 'Prediction history', 'Reports']) assert.ok(html.includes(label), label);
+  assert.doesNotMatch(html, /Doctor dashboard|ShanghaiT2DM Cohort|Risk prediction|Knowledge graph|My recommendations|My profile|Settings/);
 });
 
 
-test('Doctor viewing a patient record uses the finalized patient navigation shell', async () => {
+test('Doctor viewing a patient record gets one prediction entry point', async () => {
   const { Sidebar } = await componentModule('Sidebar');
-  const html = renderToStaticMarkup(React.createElement(Sidebar, {
-    mode: 'patient',
-    activeModule: 'patient_home',
-    canViewPredictions: true,
-    onSelectModule() {},
-  }));
-  for (const label of ['Home', 'My profile', 'My health', 'My digital twin', 'My recommendations', 'Reports']) {
-    assert.ok(html.includes(label), label);
-  }
-  // The finalized UI exposes prediction entry points from the appropriate
-  // Doctor workspace actions, not as a Patient-sidebar navigation item.
-  assert.doesNotMatch(html, /Risk prediction|Prediction lab/);
+  const html = renderToStaticMarkup(React.createElement(Sidebar, {mode:'patient',activeModule:'patient_home',canViewPredictions:true,onSelectModule(){}}));
+  assert.equal((html.match(/My digital twin/g) || []).length, 1);
+  assert.doesNotMatch(html, /Risk prediction|patient_insights/);
 });
 
-test('Finalized Doctor sidebar omits the legacy Prediction lab menu item', async () => {
+test('Doctor sidebar has no Digital twin entry, including authorized accounts and previews', async () => {
   const { Sidebar } = await componentModule('Sidebar');
-  const html = renderToStaticMarkup(React.createElement(Sidebar, {
-    mode: 'doctor',
-    activeModule: 'doctor_overview',
-    canViewPredictions: true,
-    canViewKnowledgeGraph: true,
-    onSelectModule() {},
-  }));
-  for (const label of ['Overview', 'Patient management', 'Knowledge graph', 'Reports', 'Settings']) {
-    assert.ok(html.includes(label), label);
-  }
-  assert.doesNotMatch(html, /Prediction lab/);
+  const hidden = renderToStaticMarkup(React.createElement(Sidebar, {mode:'doctor',activeModule:'doctor_overview',onSelectModule(){}}));
+  const doctor = renderToStaticMarkup(React.createElement(Sidebar, {mode:'doctor',activeModule:'doctor_overview',canViewPredictions:true,onSelectModule(){}}));
+  assert.doesNotMatch(hidden, /Digital twin/);
+  assert.doesNotMatch(doctor, /Digital twin/);
+  for (const label of ['Overview', 'Patient management', 'Reports']) assert.ok(doctor.includes(label), label);
+  assert.doesNotMatch(doctor, /My profile|Settings/);
+});
+
+test('DashboardView Last recorded day aligns to latest MYT calendar day instead of rolling 24h UTC window', async () => {
+  const { DashboardView } = await componentModule('DashboardView');
+  const patient = {
+    hba1c: 7.2,
+    fastingGlucose: 6.4,
+    bmi: 24.5,
+    currentRiskPct: NaN,
+    timeInRangePct: 100,
+    hasContinuousCGM: true,
+    cgmSummary: undefined,
+    keyFactors: [],
+    recordedFields: {},
+    cgmReadings: [
+      { cgm: 210, date: '2026-11-28 18:00:00+08:00', timestamp: Date.parse('2026-11-28T18:00:00+08:00') },
+      { cgm: 100, date: '2026-11-29 00:24:00+08:00', timestamp: Date.parse('2026-11-29T00:24:00+08:00') },
+      { cgm: 110, date: '2026-11-29 12:24:00+08:00', timestamp: Date.parse('2026-11-29T12:24:00+08:00') },
+    ],
+  };
+  const html = renderToStaticMarkup(React.createElement(DashboardView, { patient, selfService: true, onNavigate() {} }));
+  assert.ok(html.includes('29 Nov 2026'), 'Expected single MYT latest calendar date 29 Nov 2026');
+  assert.doesNotMatch(html, /28 Nov 2026/, 'Must not include prior MYT calendar day in Last recorded day');
+  assert.ok(html.includes('2 readings / last recorded day'), 'Expected count for latest MYT calendar day only');
+  assert.ok(html.includes('100 %'), 'Expected 100% TIR on 29 Nov MYT');
+  assert.ok(html.includes('MYT'), 'Expected MYT labels');
+  assert.doesNotMatch(html, /\bUTC\b/, 'Must not show UTC labels in DashboardView');
 });

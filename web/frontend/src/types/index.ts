@@ -11,18 +11,18 @@ export type AdminModule =
   | "admin_approvals"
   | "admin_assignments"
   | "admin_activity"
+  | "admin_retraining"
   | "admin_settings"
   | "admin_kg_access";
 
 export type DoctorModule =
   | "doctor_overview"
   | "doctor_patients"
+  | "doctor_profile"
   | "doctor_monitoring"
-  | "doctor_digital_twin"
   | "doctor_knowledge_graph"
   | "doctor_reports"
-  | "doctor_settings"
-  | "doctor_predictions";
+  | "doctor_settings";
 
 export type PatientModule =
   | "patient_dashboard"
@@ -35,10 +35,8 @@ export type PatientModule =
   | "patient_profile"
   | "patient_monitoring"
   | "patient_digital_twin"
-  | "patient_insights"
   | "patient_recommendations"
   | "patient_reports"
-  | "patient_knowledge_graph"
   | "patient_lab_results"
   | "patient_settings";
 
@@ -90,6 +88,12 @@ export interface AGPProfileBin {
   p75: number;
   p90: number;
   readingsCount: number;
+  tir: number;
+  tar: number;
+  tbr: number;
+  belowCount: number;
+  aboveCount: number;
+  inRangeCount: number;
 }
 
 export interface Patient {
@@ -170,68 +174,6 @@ export interface KnowledgeGraphEdge {
   label?: string;
 }
 
-export interface ServiceHealthItem {
-  id: string;
-  name: string;
-  status: "Operational" | "Degraded" | "Down";
-  latencyMs: number;
-  uptimePct: number;
-  endpoint: string;
-  lastChecked: string;
-}
-
-export interface ROCPoint {
-  fpr: number;
-  tpr: number;
-  threshold: number;
-}
-
-export interface DataCoverageItem {
-  indicator: string;
-  category: string;
-  coveragePct: number;
-  totalRecords: number;
-  validRecords: number;
-  missingRecords: number;
-  status: "Excellent" | "Good" | "Needs Attention";
-}
-
-export interface AdminUserRecord {
-  id: string;
-  name: string;
-  email: string;
-  role: "admin" | "doctor" | "patient";
-  status: "Active" | "Inactive";
-  assignedCohort?: string;
-  lastLogin: string;
-  createdAt: string;
-  permissions: string[];
-}
-
-// New interface for admin dashboard key performance indicators
-export interface AdminKPIs {
-  totalUsers: number;
-  totalPatients: number;
-  totalDoctors: number;
-  totalDatasets: number;
-  serviceHealth: ServiceHealthItem[]; // Reuse ServiceHealthItem defined earlier
-  aiModelSummary: {
-    auc: number;
-    rocPoints: ROCPoint[];
-  };
-  dataCoverage: DataCoverageItem[]; // Reuse DataCoverageItem
-}
-
-export interface TwinIndicatorRule {
-  id: string;
-  indicator: string;
-  sourceDataset: string;
-  timeWindow: "Hourly" | "Daily" | "Per-Visit" | "Continuous (CGM)";
-  weight: number;
-  enabled: boolean;
-  algorithm: string;
-}
-
 export interface QuickLogEntry {
   id: string;
   type: "meal" | "activity";
@@ -239,4 +181,23 @@ export interface QuickLogEntry {
   title: string;
   carbsOrMinutes: number;
   notes?: string;
+}
+
+export interface ShapFeatureAttribution {
+  rank: number;
+  feature_key: string;
+  label: string;
+  shap_value: number;
+  abs_shap_value: number;
+  direction: "positive" | "negative";
+  impact_summary: string;
+}
+
+export interface ShapExplanation {
+  method: "exact_grouped_shapley";
+  target_horizon_min: number;
+  base_value_mg_dl: number;
+  predicted_value_mg_dl: number;
+  additivity_error_mg_dl: number;
+  features: ShapFeatureAttribution[];
 }

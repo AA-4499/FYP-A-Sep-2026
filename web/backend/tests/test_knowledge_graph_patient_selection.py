@@ -71,6 +71,67 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertEqual(1, result["contextStats"]["candidateRelationshipsExcluded"])
         self.assertFalse(any("Candidate edge" in item for item in result["observations"]))
 
+    def test_glycemic_signals_enrich_concept_ranking_citations_and_recommendation_draft(self):
+        patient_graph = {
+            "elements": {
+                "nodes": [
+                    {"data": {"id": "patient", "label": "Patient", "kind": "Patient"}},
+                    {"data": {"id": "disease", "label": "T2DM", "kind": "Condition"}},
+                ],
+                "edges": [],
+            },
+            "signals": {"hba1c": 8.2, "fasting_glucose": 8.4},
+        }
+        clinical_graph = {
+            "nodes": [
+                {"id": "concept-t2dm", "name": "Type 2 Diabetes", "category": "Disease", "description": "T2D", "sourceRefs": ["[17]"]},
+                {"id": "concept-hba1c", "name": "HbA1c", "category": "Health Indicator", "description": "Glycated Hb", "sourceRefs": ["[9]", "[20]"]},
+                {"id": "concept-tir", "name": "Time in Range", "category": "CGM Metric", "description": "CGM TIR", "sourceRefs": ["[20]", "[22]"]},
+                {"id": "concept-hypo", "name": "Hypoglycemia", "category": "Glycaemic Event", "description": "Low glucose", "sourceRefs": ["[10]", "[20]"]},
+                {"id": "concept-gc", "name": "Glycaemic Control", "category": "Clinical Concept", "description": "Control", "sourceRefs": ["[20]"]},
+            ],
+            "edges": [
+                {
+                    "source": "concept-tir", "target": "concept-gc",
+                    "sourceName": "Time in Range", "targetName": "Glycaemic Control",
+                    "predicate": "ASSESSES", "sourceRefs": ["[20]", "[22]"],
+                    "evidenceNote": "TIR assesses glycemic control.", "evidenceStatus": "reviewed",
+                },
+                {
+                    "source": "concept-hba1c", "target": "concept-gc",
+                    "sourceName": "HbA1c", "targetName": "Glycaemic Control",
+                    "predicate": "ASSESSES", "sourceRefs": ["[9]", "[20]"],
+                    "evidenceNote": "HbA1c assesses glycemic control.", "evidenceStatus": "reviewed",
+                },
+            ],
+        }
+        with patch.object(analysis_service, "get_clinical_knowledge_graph", return_value=clinical_graph), \
+             patch.dict(os.environ, {"KG_AI_PROVIDER": "rules"}, clear=False):
+            result = analysis_service.analyze_patient_knowledge_graph(
+                patient_graph,
+                patient_signals={"timeInRangePct": 54, "timeBelowRangePct": 5.2},
+            )
+        self.assertGreaterEqual(result["contextStats"]["activeSignals"], 3)
+        self.assertEqual(5, result["contextStats"]["matchedConcepts"])
+        self.assertEqual(2, result["contextStats"]["reviewedRelationships"])
+        self.assertIn("[20]", result["citedSourceRefs"])
+        self.assertEqual("[20]", result["citedSourceRefs"][0])
+        draft = result["recommendationDraft"]
+        self.assertEqual("Urgent", draft["priority"])
+        self.assertIn("[20]", draft["rationale"])
+        self.assertIn("[20]", draft["sourceRefs"])
+
+    def test_invalid_or_boolean_glycemic_signals_are_rejected_without_false_flags(self):
+        signals = analysis_service.extract_glycemic_signals({
+            "hba1c": True,
+            "timeInRangePct": -10,
+            "timeBelowRangePct": False,
+            "fastingGlucose": "not-a-number",
+            "bmi": float("nan"),
+            "egfr": 0,
+        })
+        self.assertEqual([], signals)
+
 
 class DoctorKnowledgeGraphApiTests(unittest.TestCase):
     def setUp(self):

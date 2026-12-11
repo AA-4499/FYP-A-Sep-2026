@@ -156,6 +156,23 @@
  const patientLogin = parameters.has('patient');
  const anonymous = parameters.has('anonymous') || empty;
  const recovering = parameters.has('recovery');
+ const adminLogin = parameters.has('admin');
+ const loginRole = patientLogin ? 'patient' : adminLogin ? 'admin' : 'doctor';
+ const accessState = {role: loginRole, full_name: adminLogin ? 'Platform Admin' : patientLogin ? 'Test Patient' : 'Test Doctor', status: 'active', application: null};
+ const adminCalls:any[] = (window as any).__adminCalls = [];
+ const adminAccounts:any[] = [
+   {id:'admin-user',email:'admin@example.test',full_name:'Platform Admin',role:'admin',status:'active',department:'Platform operations',registration_id:null,joined_at:'2026-10-01T01:00:00Z',last_sign_in_at:'2026-10-29T01:00:00Z',email_confirmed:true,patient_id:null,doctor_application_status:null,assignment_count:0},
+   {id:'doctor-user',email:'doctor@example.test',full_name:'Dr. Test',role:'doctor',status:'active',department:'Endocrinology',registration_id:'MMC-1',joined_at:'2026-10-02T01:00:00Z',last_sign_in_at:'2026-10-29T01:00:00Z',email_confirmed:true,patient_id:null,doctor_application_status:'approved',assignment_count:1},
+   {id:'patient-user',email:'patient@example.test',full_name:'Test Patient',role:'patient',status:'active',department:null,registration_id:null,joined_at:'2026-10-03T01:00:00Z',last_sign_in_at:'2026-10-29T01:00:00Z',email_confirmed:true,patient_id:'test-a',doctor_application_status:null,assignment_count:0},
+ ];
+ const adminApplications:any[] = [
+   {user_id:'applicant-user',full_name:'Dr. Applicant',email:'applicant@example.test',organisation:'Borneo Clinic',registration_id:'MMC-9',status:'pending',review_note:null,applied_at:'2026-10-28T01:00:00Z',reviewed_at:null,email_confirmed:true},
+ ];
+ const adminActivity:any[] = [
+   {id:'1',action:'Doctor application received',detail:'Borneo Clinic',subject_label:'Dr. Applicant',patient_id:null,actor_email:'applicant@example.test',created_at:'2026-10-28T01:00:00Z'},
+ ];
+ const adminOverview = {accounts:3,activeDoctors:1,patients:1,pendingApplications:1,unassignedPatients:0,suspendedAccounts:0,recentActivity:adminActivity};
+ const adminDirectory = [{patient_number:'test-a',patient_name:'Test Patient',assigned_doctor_id:'doctor-user',assigned_doctor_name:'Dr. Test'}];
  const summaries = empty ? [] : [
    {'Patient Number':'test-a','Age (years)':55,'HbA1c (mmol/mol)':66,'Weight (kg)':70,'Fasting Plasma Glucose (mg/dl)':130,'Type of Diabetes':'T2D'},
    {'Patient Number':'test-b','Age (years)':null,'HbA1c (mmol/mol)':null},
@@ -166,7 +183,7 @@
  const client = getSupabaseClient()!;
  (window as any).__clinicalReads = 0;
  let authCallback:any;
- const user = {id:patientLogin?'browser-patient':'browser-doctor',email:patientLogin?'patient@example.test':'doctor@example.test',email_confirmed_at:'2026-10-24',app_metadata:{role:patientLogin?'patient':'doctor'},user_metadata:{role:'doctor'}};
+ const user = {id:patientLogin?'browser-patient':adminLogin?'browser-admin':'browser-doctor',email:patientLogin?'patient@example.test':adminLogin?'admin@example.test':'doctor@example.test',email_confirmed_at:'2026-10-24',app_metadata:{role:loginRole},user_metadata:{role:'doctor'}};
  client.auth.getUser = async () => ({data:{user},error:null}) as any;
  client.auth.getSession = async () => ({data:{session:anonymous?null:{user,access_token:'fixture-token'}},error:null}) as any;
  client.auth.onAuthStateChange = (callback:any) => {authCallback=callback;setTimeout(()=>callback(recovering?'PASSWORD_RECOVERY':'INITIAL_SESSION',anonymous ? null : {user}),0);return {data:{subscription:{unsubscribe(){}}}};};
@@ -174,7 +191,37 @@
  (window as any).__backgroundSignIn = () => authCallback('SIGNED_IN',{user});
  client.auth.updateUser = async () => ({data:{user},error:null}) as any;
  client.auth.signOut = async () => {authCallback('SIGNED_OUT',null);return {error:null};};
- client.rpc = async () => ((window as any).__clinicalReads++, {data:{profile:{id:user.id,full_name:'Test Patient',patient_id:'test-a'},summary:summaries[0],readings:[]},error:null}) as any;
+ client.rpc = async (fn:string, args?:any) => {
+   if (fn === 'get_my_access_state') return {data: accessState, error: null} as any;
+   if (adminLogin) {
+     adminCalls.push({fn: fn, args: args});
+     if (fn === 'admin_overview') return {data: adminOverview, error: null} as any;
+     if (fn === 'admin_list_accounts') return {data: {rows: adminAccounts, total: adminAccounts.length}, error: null} as any;
+     if (fn === 'admin_list_doctor_applications') return {data: {rows: adminApplications, total: adminApplications.length}, error: null} as any;
+     if (fn === 'admin_list_patient_directory') return {data: {rows: adminDirectory, total: adminDirectory.length}, error: null} as any;
+     if (fn === 'admin_list_assignable_doctors') return {data: [{id:'doctor-user',full_name:'Dr. Test',email:'doctor@example.test',assignment_count:1}], error: null} as any;
+     if (fn === 'admin_list_activity') return {data: {rows: adminActivity, total: adminActivity.length}, error: null} as any;
+     if (fn === 'admin_review_doctor_application') {
+       const application = adminApplications.find(item => item.user_id === args.p_user_id);
+       if (application) { application.status = args.p_decision; application.review_note = args.p_note || null; application.reviewed_at = '2026-10-29T02:00:00Z'; }
+       return {data: adminAccounts[0], error: null} as any;
+     }
+     if (fn === 'admin_set_account_status') {
+       const account = adminAccounts.find(item => item.id === args.p_user_id);
+       if (account) account.status = args.p_status;
+       return {data: account || adminAccounts[0], error: null} as any;
+     }
+     if (fn === 'admin_set_account_role') {
+       const account = adminAccounts.find(item => item.id === args.p_user_id);
+       if (account) { account.role = args.p_role; account.registration_id = args.p_registration_id; account.department = args.p_department; }
+       return {data: account || adminAccounts[0], error: null} as any;
+     }
+     if (fn === 'admin_set_patient_assignment') return {data: {patient_number: args.p_patient_number, doctor_id: args.p_doctor_id}, error: null} as any;
+     return {data: null, error: null} as any;
+   }
+   (window as any).__clinicalReads++;
+   return {data:{profile:{id:user.id,full_name:'Test Patient',patient_id:'test-a'},summary:summaries[0],readings:[]},error:null} as any;
+ };
  client.from = (table:string) => {
    (window as any).__clinicalReads++;
    let selected:string|undefined;
@@ -225,10 +272,23 @@
         `(() => { const min = document.querySelector('input[type="datetime-local"]').min; return new Date(Date.parse(min + 'Z') + (${minutes} - 1) * 60000).toISOString().slice(0,16); })()`,
       );
     const expectPage = async (label, text) => {
+      if (await evaluate(`window.innerWidth<1024 && getComputedStyle(document.querySelector('aside')).visibility==='hidden'`)) {
+        await evaluate(`window.scrollTo(0,0);document.querySelector('[aria-label="Toggle sidebar"]').click()`);
+        await delay(250);
+      }
       await click(label, "document.querySelector('aside')");
       await ready(text);
       assert(!exceptions.length, exceptions.join("\n"));
       console.log("PASS: " + label);
+    };
+    const openPatientTwin = async (text, id = "test-a") => {
+      if (await evaluate(`!![...document.querySelectorAll('aside button')].find(b=>b.textContent.trim()==='Doctor dashboard')`)) {
+        await click("Doctor dashboard", "document.querySelector('aside')");
+      }
+      assert(await evaluate(`![...document.querySelectorAll('aside button')].some(b=>b.textContent.trim()==='Digital twin')`), "Doctor Digital twin entry must be removed");
+      await expectPage("Patient management", "Patient list");
+      await evaluate(`Array.from(document.querySelectorAll('tbody tr')).find(row=>row.textContent.includes(${JSON.stringify('Patient ' + id)})).querySelector('td:last-child button').click()`);
+      await expectPage("My digital twin", text);
     };
     const open = async (query) => {
       await send("Page.navigate", {
@@ -270,16 +330,50 @@
     };
     await open("?logincheck");
     await ready("2 accessible records");
+    if (process.argv.includes("--doctor-navigation-only")) {
+      await openPatientTwin("CGM forecast");
+      await screenshot("patient-twin-after-doctor-removal.png");
+      await click("Doctor dashboard", "document.querySelector('aside')");
+      await ready("Care overview");
+      assert(await evaluate(`![...document.querySelectorAll('aside button')].some(b=>b.textContent.trim()==='Digital twin')`), "Doctor Digital twin returned after patient review");
+      await screenshot("doctor-without-digital-twin.png");
+      console.log("PASS: Doctor Digital twin removed; patient record and My digital twin remain accessible");
+      await send("Browser.close");
+      return;
+    }
+    await screenshot("clean-doctor-overview.png");
+    assert(await evaluate(`document.querySelector('[data-testid="care-overview-summary"] dl').children.length===4 && document.querySelectorAll('[data-testid="care-overview-summary"] button').length===0`), 'Summary must group four metrics without duplicate filter controls');
+    assert(await evaluate(`document.querySelectorAll('input').length===1 && document.querySelector('[aria-label="Search dashboard patients"]')!==null`), 'Dashboard must have one patient search');
+    assert(await evaluate(`document.querySelectorAll('[data-testid="dashboard-review-list"] > button').length===1`), 'Review queue must show the low-glucose record');
+    await click('Missing results');
+    assert(await evaluate(`document.querySelector('[data-testid="dashboard-review-list"]').innerText.includes('test-b') && !document.querySelector('[data-testid="dashboard-review-list"]').innerText.includes('test-a')`), 'Missing HbA1c filter failed');
+    await evaluate(`(() => {const input=document.querySelector('[aria-label="Search dashboard patients"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'test-a');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await ready('No matching records');
+    await evaluate(`(() => {const input=document.querySelector('[aria-label="Search dashboard patients"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(input,'');input.dispatchEvent(new Event('input',{bubbles:true}));})()`);
+    await evaluate(`document.querySelector('[data-testid="dashboard-review-list"] > button').click()`);
+    await ready('No CGM readings available');
+    assert(await evaluate(`!document.querySelector('main').innerText.includes('NaN') && document.querySelector('main').innerText.includes('Not recorded')`), 'Missing-data dashboard must stay factual');
+    await screenshot('patient-dashboard-no-cgm.png');
+    await click('Doctor dashboard', "document.querySelector('aside')");
+    await send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await delay(300);
+    assert(await evaluate(`document.documentElement.scrollWidth<=window.innerWidth+2`), 'Doctor dashboard mobile overflow');
+    await screenshot('doctor-dashboard-mobile.png');
+    await send('Emulation.setDeviceMetricsOverride', {width:1440,height:1050,deviceScaleFactor:1,mobile:false});
+    await delay(300);
+    console.log('PASS: doctor dashboard review filters, search, patient drill-down and mobile layout');
+    await open('');
+    await ready('2 accessible records');
     for (const [label, text] of [
-      ["Patient management", "Patient List & Clinical Profiles"],
-      ["Health monitoring", "Ambulatory Glucose Profile (AGP)"],
-      ["Digital twin", "Physiological evidence map"],
-      ["Knowledge graph", "Patient and medical concept map"],
+      ["Patient management", "Patient list"],
       ["Reports", "Complete recorded summary"],
       ["Settings", "Workspace settings"],
     ])
       await expectPage(label, text);
-    await expectPage("Health monitoring", "Ambulatory Glucose Profile (AGP)");
+    assert(await evaluate(`![...document.querySelectorAll('aside button')].some(b=>['Health monitoring','Knowledge graph'].includes(b.textContent.trim()))`), 'Removed Doctor modules are still visible');
+    await evaluate(`document.querySelector('[aria-label="Doctor workspace menu"]').click()`);
+    await click("Switch to Patient workspace");
+    await expectPage("My health", "Ambulatory Glucose Profile (AGP)");
     const assertMonitoringColors = async () => {
       assert(
         await evaluate(`(() => {
@@ -322,45 +416,53 @@
     await click("Share with patient");
     await ready("Visible in patient view");
     await click("Preview patient view");
-    await ready("Continuous CGM Waveform");
+    await ready("Glucose trend");
     assert(
       await evaluate(
-        `document.querySelector('[aria-label="Compact ambulatory glucose profile with percentile bands and median glucose"]') !== null`,
+        `document.querySelector('[aria-label="Recorded glucose trend with 70 to 180 mg/dL reference range"]') !== null`,
       ),
       "Jody compact AGP did not render",
     );
     await screenshot("restored-jody-patient-home.png");
+    assert(await evaluate(`[...document.querySelector('[data-testid="patient-health-dashboard"]').querySelectorAll('p,dt')].filter(el=>el.textContent==='HbA1c').length===1 && !document.body.innerText.includes('Your health workspace') && !document.body.innerText.includes('Open digital twin')`), 'Patient dashboard must avoid duplicate metrics and navigation panels');
+    const firstRange = await evaluate(`document.querySelector('[data-testid="patient-health-dashboard"]').innerText`);
+    assert(await evaluate(`document.querySelector('[data-testid="patient-range-summary"]').innerText.includes('49 readings')`), 'Default range summary must match the last 24 hours of the record');
+    await click('All readings');
+    assert(await evaluate(`document.querySelector('[data-testid="patient-range-summary"]').innerText.includes('96 readings') && document.querySelector('[data-testid="patient-summary-metrics"]').innerText.includes('All readings')`), 'Chart, glucose metrics and range summary must switch period together');
+    assert(await evaluate(`document.querySelector('[aria-label="Glucose chart period"] button[aria-pressed="true"]').textContent==='All readings'`), 'Chart period did not change');
+    await click('Last recorded day');
+    assert((await evaluate(`document.querySelector('[data-testid="patient-health-dashboard"]').innerText`))===firstRange, 'Period switching changed record metrics');
+    await send('Emulation.setDeviceMetricsOverride', {width:390,height:844,deviceScaleFactor:1,mobile:true});
+    await delay(300);
+    assert(await evaluate(`document.documentElement.scrollWidth<=window.innerWidth+2`), 'Patient dashboard mobile overflow');
+    await screenshot('patient-dashboard-mobile.png');
+    await send('Emulation.setDeviceMetricsOverride', {width:1440,height:1050,deviceScaleFactor:1,mobile:false});
+    await delay(300);
     await expectPage(
       "My recommendations",
       "Review the glucose monitoring plan",
     );
     await click("Doctor dashboard", "document.querySelector('aside')");
-    await expectPage("Patient management", "Patient List & Clinical Profiles");
+    await expectPage("Patient management", "Patient list");
     await evaluate(
       `Array.from(document.querySelectorAll('tbody button')).find(b => b.textContent.includes('Patient test-b')).click()`,
     );
+    await evaluate(`Array.from(document.querySelectorAll("tbody tr")).find(row => row.textContent.includes("Patient test-b")).querySelector("td:last-child button").click()`);
     await expectPage("Knowledge graph", "Patient and medical concept map");
     await click("Preview patient view");
     await expectPage("My recommendations", "No recommendations shared yet");
     // A newly opened workspace starts a new prototype recommendation session.
     await open("");
     await ready("2 accessible records");
-    await expectPage("Prediction lab", "CGM forecast");
+    await openPatientTwin("CGM forecast");
     assert(
       await evaluate(
         `document.querySelector('[aria-label="Data source"]').value==='browser'`,
       ),
       "Temporary default did not use the actual browser GRU",
     );
-    assert(
-      await evaluate(
-        `document.querySelector('[aria-label="Prediction patient"]').options.length===2`,
-      ),
-      "Doctor prediction patient list is missing",
-    );
-    await evaluate(
-      `(() => {const select=document.querySelector('[aria-label="Prediction patient"]');select.value='test-b';select.dispatchEvent(new Event('change',{bubbles:true}));})()`,
-    );
+    assert(await evaluate(`!document.querySelector('[aria-label="Prediction patient"]')`), "Patient twin must use the selected record");
+    await openPatientTwin("CGM forecast", "test-b");
     await ready("Patient record test-b");
     assert(
       await evaluate(
@@ -368,9 +470,7 @@
       ),
       "Switching patients retained another patient's scenario",
     );
-    await evaluate(
-      `(() => {const select=document.querySelector('[aria-label="Prediction patient"]');select.value='test-a';select.dispatchEvent(new Event('change',{bubbles:true}));})()`,
-    );
+    await openPatientTwin("CGM forecast", "test-a");
     await ready("Patient record test-a");
     await click("Physiology lab");
     await ready("Glucose response and recovery");
@@ -391,22 +491,23 @@
       ),
       "Physiology traces missing",
     );
-    await evaluate(
-      `document.querySelector('[aria-label="Doctor workspace menu"]').click()`,
-    );
-    await click("Switch to Patient workspace");
     for (const [label, text] of [
-      ["Home", "Continuous CGM Waveform"],
+      ["Home", "Glucose trend"],
       ["My profile", "Complete recorded summary"],
       ["My health", "Ambulatory Glucose Profile (AGP)"],
-      ["My digital twin", "Physiological evidence map"],
-      ["Risk prediction & what-if", "CGM forecast"],
+      ["My digital twin", "CGM forecast"],
       ["My recommendations", "No recommendations shared yet"],
       ["Reports", "Complete recorded summary"],
     ])
       await expectPage(label, text);
+    assert(
+      await evaluate(
+        `![...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('Risk prediction')) && [...document.querySelectorAll('aside button')].filter(b=>b.textContent.trim()==='My digital twin').length===1`,
+      ),
+      "Patient workspace must expose exactly one 'My digital twin' prediction tab",
+    );
     await click("Doctor dashboard", "document.querySelector('aside')");
-    await ready("A clearer view of your cohort.");
+    await ready("Care overview");
     await open("?empty");
     await ready("0 accessible records");
     await ready("Patient data requires sign-in");
@@ -418,15 +519,12 @@
     );
     for (const label of [
       "Patient management",
-      "Health monitoring",
-      "Digital twin",
-      "Knowledge graph",
       "Reports",
     ])
       await expectPage(label, "No patient records available");
     assert(
       await evaluate(
-        `![...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('Prediction lab'))`,
+        `![...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('Digital twin'))`,
       ),
       "Anonymous preview exposes Doctor-only prediction tools",
     );
@@ -441,13 +539,20 @@
     );
     await open("?patient");
     await ready("Test Patient");
-    await ready("Continuous CGM Waveform");
+    await ready("Glucose trend");
     for (const [label, text] of [
       ["My health", "Ambulatory Glucose Profile (AGP)"],
-      ["My digital twin", "Physiological evidence map"],
+      ["My digital twin", "CGM forecast"],
       ["Reports", "Complete recorded summary"],
     ])
       await expectPage(label, text);
+    await expectPage("My digital twin", "CGM forecast");
+    assert(
+      await evaluate(
+        `document.querySelector('[data-testid="prediction-panel"]')!==null && !document.querySelector('[aria-label="Prediction patient"]')`,
+      ),
+      "Patient self-care digital twin must open the predictive simulation without the doctor patient selector",
+    );
     assert(
       !(await evaluate(
         `document.body.innerText.includes('test-b') || document.body.innerText.includes('Doctor dashboard')`,
@@ -466,9 +571,9 @@
     await delay(400);
     assert(
       await evaluate(
-        `getComputedStyle(document.querySelector('[data-testid="workspace-sidebar"]')).position==='static'`,
+        `getComputedStyle(document.querySelector('[data-testid="workspace-sidebar"]')).position==='fixed' && getComputedStyle(document.querySelector('[data-testid="workspace-sidebar"]')).visibility==='hidden'`,
       ),
-      "Mobile navigation must remain in normal page flow",
+      "Mobile sidebar must start hidden",
     );
     assert(
       await evaluate(
@@ -476,12 +581,30 @@
       ),
       "Mobile My health horizontal overflow",
     );
+    assert(await evaluate(`!document.querySelector('aside').textContent.includes('Knowledge graph')`), 'Patient account exposes knowledge graph');
+    await evaluate(`window.scrollTo(0,0);document.querySelector('[aria-label="Toggle sidebar"]').click()`);
+    await delay(300);
+    assert(await evaluate(`document.querySelector('aside').getBoundingClientRect().left===0 && document.body.style.overflow==='hidden'`), 'Mobile drawer did not open');
+    await screenshot("sidebar-mobile-open.png");
+    await send('Input.dispatchKeyEvent', {type:'keyDown',key:'Escape',code:'Escape',windowsVirtualKeyCode:27});
+    await delay(300);
+    assert(await evaluate(`getComputedStyle(document.querySelector('aside')).visibility==='hidden' && document.activeElement.getAttribute('aria-label')==='Toggle sidebar'`), 'Escape must close drawer and restore focus');
+    await evaluate(`document.querySelector('[aria-label="Toggle sidebar"]').click()`);
+    await delay(250);
+    await evaluate(`document.querySelector('[aria-label="Toggle sidebar"]').click()`);
+    await delay(250);
+    assert(await evaluate(`getComputedStyle(document.querySelector('aside')).visibility==='hidden'`), 'Toggle must close drawer');
+    await evaluate(`document.querySelector('[aria-label="Toggle sidebar"]').click()`);
+    await delay(250);
+    await evaluate(`document.querySelector('aside button[aria-current="page"]').click()`);
+    await delay(250);
+    assert(await evaluate(`getComputedStyle(document.querySelector('aside')).visibility==='hidden'`), 'Selecting a page must close drawer');
     await screenshot("restored-my-health-mobile.png");
     assert(
       await evaluate(
-        `!document.body.innerText.includes('Risk prediction & what-if') && !document.body.innerText.includes('Explore prediction and what-if') && !document.body.innerText.includes('Open prediction and what-if lab')`,
+        `![...document.querySelectorAll('aside button')].some(b=>b.textContent.includes('Risk prediction')) && [...document.querySelectorAll('aside button')].filter(b=>b.textContent.trim()==='My digital twin').length===1`,
       ),
-      "Patient account can see Doctor-only prediction entry points",
+      "Patient account must have one 'My digital twin' tab and no separate prediction tab",
     );
     await send("Emulation.setDeviceMetricsOverride", {
       width: 390,
@@ -505,7 +628,14 @@
     });
     await open("?repo");
     await ready("2 accessible records");
-    await expectPage("Prediction lab", "Repository GRU");
+    await evaluate(`document.querySelector('[aria-label="Hide sidebar"]').click()`);
+    await delay(300);
+    assert(await evaluate(`getComputedStyle(document.querySelector('aside')).visibility==='hidden'`), 'Desktop sidebar failed to collapse');
+    await evaluate(`document.querySelector('[aria-label="Toggle desktop sidebar"]').click()`);
+    await delay(300);
+    assert(await evaluate(`getComputedStyle(document.querySelector('aside')).visibility==='visible'`), 'Desktop sidebar failed to reopen');
+    await ready("2 accessible records");
+    await openPatientTwin("Repository GRU");
     await ready("Browser GRU computed successfully");
     await assertSidebarPinned();
     await send("Emulation.setDeviceMetricsOverride", {
@@ -521,7 +651,7 @@
     );
     assert(
       await evaluate(
-        `(() => {const sidebar=document.querySelector('[data-testid="workspace-sidebar"]');const footer=sidebar.lastElementChild.getBoundingClientRect();return sidebar.scrollTop>0 && footer.bottom<=window.innerHeight && footer.top>=0;})()`,
+        `(() => {const sidebar=document.querySelector('[data-testid="workspace-sidebar"]');const footer=sidebar.lastElementChild.getBoundingClientRect();return footer.bottom<=window.innerHeight && footer.top>=0;})()`,
       ),
       "Short screens must allow scrolling the navigation to its footer",
     );
@@ -630,7 +760,7 @@
       await evaluate(
         `(() => { const horizon = document.querySelector('[aria-label="Forecast horizon"]'); return horizon.value === '6' && [...horizon.options].map(o => o.value).join(',') === '6,12'; })()`,
       ),
-      "Prediction lab must default to 6h and offer only 6/12h",
+      "Digital twin must default to 6h and offer only 6/12h",
     );
     assert(
       await evaluate(
@@ -896,7 +1026,7 @@
     );
     await open("?edge");
     await ready("2 accessible records");
-    await expectPage("Prediction lab", "Repository GRU");
+    await openPatientTwin("Repository GRU");
     await ready("Browser GRU computed successfully");
     assert(
       await evaluate(`document.body.innerText.includes('217.8 mg/dL')`),
@@ -1002,6 +1132,38 @@
     );
     console.log(
       "PASS: login first despite restored/background sessions, invalid password stays signed out, explicit Doctor/Patient sign-in, and password recovery returns to login",
+    );
+    await open("?admin");
+    await ready("A clear view of your platform.");
+    assert(
+      await evaluate(
+        `window.__adminCalls.length > 0 && window.__adminCalls[0].fn === 'admin_overview'`,
+      ),
+      "Admin workspace did not load real overview data",
+    );
+    assert(
+      await evaluate(
+        `!document.body.innerText.includes('Demo workspace') && !document.body.innerText.includes('Reset demo') && localStorage.getItem('diatwin.admin-demo.v1') === null`,
+      ),
+      "Admin workspace still uses browser demo state",
+    );
+    for (const [label, text] of [
+      ["User accounts", "Platform Admin"],
+      ["Doctor approvals", "Dr. Applicant"],
+      ["Patient assignments", "Test Patient"],
+      ["Activity history", "Doctor application received"],
+    ])
+      await expectPage(label, text);
+    assert(
+      await evaluate(
+        `window.__adminCalls.some(call => call.fn === 'admin_list_accounts') && window.__adminCalls.some(call => call.fn === 'admin_list_doctor_applications') && window.__adminCalls.some(call => call.fn === 'admin_list_patient_directory') && window.__adminCalls.some(call => call.fn === 'admin_list_activity')`,
+      ),
+      "Admin pages did not call their database RPCs",
+    );
+    await click("Back to sign in");
+    await ready("Welcome back");
+    console.log(
+      "PASS: real admin workspace loads database data, all five modules, and contains no browser demo state",
     );
     await send("Browser.close");
   } catch (error) {

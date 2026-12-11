@@ -101,23 +101,23 @@ export function AdminOverviewPage({
     { label: 'Total accounts', value: overview.accounts, detail: `${activeAccounts} active accounts`, icon: Users, page: 'admin_users' as const, color: 'bg-indigo-50 text-indigo-600' },
     { label: 'Active doctors', value: overview.activeDoctors, detail: 'Approved to receive assignments', icon: Stethoscope, page: 'admin_users' as const, color: 'bg-teal-50 text-teal-600' },
     { label: 'Patient accounts', value: overview.patients, detail: `${overview.unassignedPatients} without a doctor`, icon: UserCheck, page: 'admin_assignments' as const, color: 'bg-sky-50 text-sky-600' },
-    { label: 'Awaiting approval', value: overview.pendingApplications, detail: 'Doctor applications to review', icon: ShieldCheck, page: 'admin_approvals' as const, color: 'bg-amber-50 text-amber-600' },
+    { label: 'Suspended accounts', value: overview.suspendedAccounts, detail: 'Review access in user accounts', icon: ShieldCheck, page: 'admin_users' as const, color: 'bg-amber-50 text-amber-600' },
   ];
   const roleCounts = overview.roleCounts;
   const roleTotal = (['admin', 'doctor', 'patient'] as AdminRole[])
     .reduce((sum, role) => sum + (roleCounts?.[role] ?? 0), 0);
   const totalForBars = Math.max(roleTotal, 1);
-  const attention = overview.pendingApplications + overview.unassignedPatients;
+  const attention = overview.unassignedPatients;
 
   return <div className="space-y-6">
     <PageHeading eyebrow="Your administration workspace" title="A clear view of your platform." description="Manage access, keep your care team connected, and stay on top of what needs attention." action={<button type="button" className={secondaryButton} onClick={() => navigate('admin_activity')}><ArrowUpRight className="h-4 w-4" />View activity</button>} />
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">{metrics.map((metric) => <button key={metric.label} type="button" onClick={() => navigate(metric.page)} className={`${cardClass} p-5 text-left transition hover:border-indigo-300 hover:shadow-md`}><div className="flex items-center justify-between"><span className={`rounded-xl p-2.5 ${metric.color}`}><metric.icon className="h-5 w-5" /></span><ArrowUpRight className="h-4 w-4 text-slate-300" /></div><p className="mt-5 text-3xl font-bold tracking-tight text-slate-900">{metric.value}</p><p className="mt-1 text-sm font-semibold text-slate-700">{metric.label}</p><p className="mt-2 text-[11px] leading-relaxed text-slate-400">{metric.detail}</p></button>)}</div>
+    <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">{metrics.map((metric) => <button key={metric.label} type="button" onClick={() => navigate(metric.page)} className={`${cardClass} p-5 text-left transition hover:border-indigo-300 hover:shadow-md`}><div className="flex items-center justify-between"><span className={`rounded-xl p-2.5 ${metric.color}`}><metric.icon className="h-5 w-5" /></span><ArrowUpRight className="h-4 w-4 text-slate-300" /></div><p className="mt-5 text-3xl font-bold tracking-tight text-slate-900">{metric.value}</p><p className="mt-1 text-sm font-semibold text-slate-700">{metric.label}</p><p className="mt-2 text-xs leading-relaxed text-slate-400">{metric.detail}</p></button>)}</div>
 
     <div className="grid gap-5 xl:grid-cols-[1.6fr_1fr]">
       <section className={cardClass}>
-        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5"><h2 className="text-sm font-bold">Needs your attention</h2><span className="rounded-full bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-700">{attention} items</span></div>
+        <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5"><h2 className="text-sm font-bold">Needs your attention</h2><span className="rounded-full bg-amber-50 px-2.5 py-1 text-xs font-semibold text-amber-700">{attention} items</span></div>
         <div className="divide-y divide-slate-100">
-          <button type="button" onClick={() => navigate('admin_approvals')} className="flex w-full items-center gap-4 p-6 text-left hover:bg-slate-50"><span className="rounded-xl bg-amber-50 p-3 text-amber-600"><ShieldCheck className="h-5 w-5" /></span><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{overview.pendingApplications} doctor application{overview.pendingApplications === 1 ? '' : 's'} awaiting review</p><p className="mt-1 text-xs leading-relaxed text-slate-500">Review registration details before approving access.</p></div><ArrowRight className="h-4 w-4 shrink-0 text-slate-400" /></button>
+          <button type="button" onClick={() => navigate('admin_approvals')} className="flex w-full items-center gap-4 p-6 text-left hover:bg-slate-50"><span className="rounded-xl bg-amber-50 p-3 text-amber-600"><ShieldCheck className="h-5 w-5" /></span><div className="min-w-0 flex-1"><p className="text-sm font-semibold">Invite a doctor to the care team</p><p className="mt-1 text-xs leading-relaxed text-slate-500">Enter their details and send an invitation email.</p></div><ArrowRight className="h-4 w-4 shrink-0 text-slate-400" /></button>
           <button type="button" onClick={() => navigate('admin_assignments')} className="flex w-full items-center gap-4 p-6 text-left hover:bg-slate-50"><span className="rounded-xl bg-sky-50 p-3 text-sky-600"><UserCheck className="h-5 w-5" /></span><div className="min-w-0 flex-1"><p className="text-sm font-semibold">{overview.unassignedPatients} patient{overview.unassignedPatients === 1 ? '' : 's'} without a doctor</p><p className="mt-1 text-xs leading-relaxed text-slate-500">Connect each patient with an approved care provider.</p></div><ArrowRight className="h-4 w-4 shrink-0 text-slate-400" /></button>
         </div>
       </section>
@@ -133,7 +133,7 @@ export function AdminOverviewPage({
 
     <section className={cardClass}>
       <div className="flex items-center justify-between border-b border-slate-100 px-6 py-5"><div><h2 className="text-sm font-bold">Recent activity</h2><p className="mt-1 text-xs text-slate-400">Latest changes across the platform · MYT</p></div><button type="button" onClick={() => navigate('admin_activity')} className="flex items-center gap-1 text-xs font-semibold text-indigo-600">View all<ArrowRight className="h-3.5 w-3.5" /></button></div>
-      <div className="divide-y divide-slate-100">{overview.recentActivity.slice(0, 5).map((entry) => <div key={entry.id} className="flex flex-wrap items-center gap-3 px-6 py-4"><span className="h-2 w-2 rounded-full bg-indigo-300" /><div className="min-w-0 flex-1"><p className="text-xs font-semibold text-slate-700">{entry.action}{entry.subject_label && <span className="font-normal text-slate-400"> · {entry.subject_label}</span>}</p><p className="mt-1 text-[11px] text-slate-500">{entry.detail}</p></div><time className="text-[11px] text-slate-400" dateTime={entry.created_at}>{formatAdminDate(entry.created_at, true)} MYT</time></div>)}{!overview.recentActivity.length && <EmptyState title="No recent activity" description="Account, approval, and assignment changes will appear here." />}</div>
+      <div className="divide-y divide-slate-100">{overview.recentActivity.slice(0, 5).map((entry) => <div key={entry.id} className="flex flex-wrap items-center gap-3 px-6 py-4"><span className="h-2 w-2 rounded-full bg-indigo-300" /><div className="min-w-0 flex-1"><p className="text-xs font-semibold text-slate-700">{entry.action}{entry.subject_label && <span className="font-normal text-slate-400"> · {entry.subject_label}</span>}</p><p className="mt-1 text-xs text-slate-500">{entry.detail}</p></div><time className="text-xs text-slate-400" dateTime={entry.created_at}>{formatAdminDate(entry.created_at, true)} MYT</time></div>)}{!overview.recentActivity.length && <EmptyState title="No recent activity" description="Account, approval, and assignment changes will appear here." />}</div>
     </section>
   </div>;
 }
@@ -226,12 +226,12 @@ export function AdminAccountsPage({ reloadToken, mutate, onFatal }: AdminPagePro
       {loading && !data ? <LoadingState label="Loading accounts…" /> : <>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[760px] text-left text-xs">
-            <thead className="bg-slate-50/80 text-[10px] uppercase tracking-wider text-slate-400"><tr>{['Account', 'Role', 'Status', 'Department', 'Joined', ''].map((label, index) => <th scope="col" key={index} className="px-5 py-3.5">{label || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
+            <thead className="bg-slate-50/80 text-xs font-semibold text-slate-400"><tr>{['Account', 'Role', 'Status', 'Department', 'Joined', ''].map((label, index) => <th scope="col" key={index} className="px-5 py-3.5">{label || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {(data?.rows ?? []).map((account) => <tr key={account.id} className="hover:bg-slate-50/60">
-                <td className="px-5 py-4"><div className="flex items-center gap-3"><Avatar name={account.full_name} /><div><p className="font-semibold text-slate-800">{account.full_name || 'Unnamed account'}</p><p className="mt-1 text-[11px] text-slate-400">{account.email}</p></div></div></td>
+                <td className="px-5 py-4"><div className="flex items-center gap-3"><Avatar name={account.full_name} /><div><p className="font-semibold text-slate-800">{account.full_name || 'Unnamed account'}</p><p className="mt-1 text-xs text-slate-400">{account.email}</p></div></div></td>
                 <td className="px-5 py-4"><RoleBadge role={account.role} /></td>
-                <td className="px-5 py-4"><StatusBadge status={account.status} /></td>
+                <td className="px-5 py-4"><StatusBadge status={account.status} />{account.role === 'doctor' && !account.email_confirmed && <p className="mt-1 text-xs text-amber-700">Awaiting email confirmation</p>}</td>
                 <td className="px-5 py-4 text-slate-500">{account.department || '—'}</td>
                 <td className="whitespace-nowrap px-5 py-4 text-slate-400">{formatAdminDate(account.joined_at)}</td>
                 <td className="px-5 py-4"><button type="button" aria-label={`Manage ${account.full_name || account.email}`} onClick={() => setSelected(account)} className="font-semibold text-indigo-600 hover:underline">Manage</button></td>
@@ -307,14 +307,14 @@ function AccountManageModal({ account, mutate, onFatal, onClose }: { account: Ad
       <div className="flex justify-between gap-4"><dt className="text-slate-400">Assignments</dt><dd>{account.assignment_count}</dd></div>
     </dl>
 
-    {pendingApplication && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">This account has a pending doctor application. Review it from Doctor approvals before changing the role.</p>}
+    {pendingApplication && <p className="mt-4 rounded-xl bg-amber-50 p-3 text-xs leading-relaxed text-amber-800">This account has a legacy doctor application. Doctor onboarding now requires an administrator invitation; existing accounts cannot be promoted through this editor.</p>}
 
     <div className="mt-5 space-y-4 border-t border-slate-100 pt-5">
       <div className="grid gap-4 sm:grid-cols-2">
-        <label className="block text-xs font-semibold text-slate-600">Role<select value={role} onChange={(event) => { setRole(event.target.value as AdminRole); setError(null); }} className={`${fieldClass} mt-2`}>{(Object.keys(ROLE_LABELS) as AdminRole[]).map((value) => <option key={value} value={value}>{ROLE_LABELS[value]}</option>)}</select></label>
-        <label className="block text-xs font-semibold text-slate-600">Department / care group<input maxLength={100} value={department} onChange={(event) => { setDepartment(event.target.value); setError(null); }} className={`${fieldClass} mt-2`} placeholder={role === 'doctor' ? 'Required for doctors' : 'Optional'} /></label>
+        <label className="block text-xs font-semibold text-slate-600">Role<select value={role} onChange={(event) => { setRole(event.target.value as AdminRole); setError(null); }} className={`${fieldClass} mt-2`}>{(Object.keys(ROLE_LABELS) as AdminRole[]).filter((value) => value !== 'doctor' || account.role === 'doctor').map((value) => <option key={value} value={value}>{ROLE_LABELS[value]}</option>)}</select></label>
+        <label className="block text-xs font-semibold text-slate-600">Department / care group<input maxLength={160} value={department} onChange={(event) => { setDepartment(event.target.value); setError(null); }} className={`${fieldClass} mt-2`} placeholder={role === 'doctor' ? 'Required for doctors' : 'Optional'} /></label>
       </div>
-      {role === 'doctor' && <label className="block text-xs font-semibold text-slate-600">Registration number<input maxLength={60} value={registrationId} onChange={(event) => { setRegistrationId(event.target.value); setError(null); }} className={`${fieldClass} mt-2`} placeholder="Required for doctors" /><span className="mt-1 block text-[11px] font-normal text-slate-400">A doctor needs a registration number and department before they can receive patients.</span></label>}
+      {role === 'doctor' && <label className="block text-xs font-semibold text-slate-600">Registration number<input maxLength={120} value={registrationId} onChange={(event) => { setRegistrationId(event.target.value); setError(null); }} className={`${fieldClass} mt-2`} placeholder="Required for doctors" /><span className="mt-1 block text-xs font-normal text-slate-400">A doctor needs a registration number and department before they can receive patients.</span></label>}
       <label className="block text-xs font-semibold text-slate-600">Audit note (optional)<input maxLength={300} value={note} onChange={(event) => setNote(event.target.value)} className={`${fieldClass} mt-2`} placeholder="Why was this changed?" /></label>
       {error && <p role="alert" className="text-sm text-rose-600">{error}</p>}
       <BusyButton busy={busy} disabled={!dirty} onClick={() => void saveRole()}>Save role & details</BusyButton>
@@ -516,7 +516,7 @@ export function AdminAssignmentsPage({ reloadToken, mutate, onFatal }: AdminPage
     {error && <ErrorBanner message={error} onRetry={load} />}
     {doctorsError && <ErrorBanner message={doctorsError} onRetry={loadDoctors} />}
     {!doctors.length && !doctorsError && !loading && <p className="rounded-xl bg-amber-50 p-4 text-sm text-amber-800">No active doctors are available. Approve a doctor application or reactivate an existing doctor first.</p>}
-    {doctors.length > 0 && <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{doctors.map((doctor) => <div key={doctor.id} className={`${cardClass} flex items-center gap-3 p-4`}><Avatar name={doctor.full_name} /><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{doctor.full_name}</p><p className="mt-1 truncate text-[11px] text-slate-400">{doctor.email}</p></div><span title={`${doctor.assignment_count} assigned patients`} className="rounded-lg bg-teal-50 px-3 py-2 text-sm font-bold text-teal-700">{doctor.assignment_count}<span className="sr-only"> assigned patients</span></span></div>)}</div>}
+    {doctors.length > 0 && <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">{doctors.map((doctor) => <div key={doctor.id} className={`${cardClass} flex items-center gap-3 p-4`}><Avatar name={doctor.full_name} /><div className="min-w-0 flex-1"><p className="truncate text-xs font-semibold">{doctor.full_name}</p><p className="mt-1 truncate text-xs text-slate-400">{doctor.email}</p></div><span title={`${doctor.assignment_count} assigned patients`} className="rounded-lg bg-teal-50 px-3 py-2 text-sm font-bold text-teal-700">{doctor.assignment_count}<span className="sr-only"> assigned patients</span></span></div>)}</div>}
     <section className={cardClass}>
       <div className="flex flex-wrap items-center justify-between gap-4 border-b border-slate-100 p-5">
         <label className="relative min-w-48 flex-1"><Search className="absolute left-3 top-3 h-4 w-4 text-slate-400" /><input value={search} onChange={(event) => { setSearch(event.target.value); setOffset(0); }} aria-label="Search patient assignments" placeholder="Search patients by name or number…" className={`${fieldClass} pl-9`} /></label>
@@ -526,7 +526,7 @@ export function AdminAssignmentsPage({ reloadToken, mutate, onFatal }: AdminPage
       {loading && !data ? <LoadingState label="Loading patient directory…" /> : <>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[820px] text-left text-xs">
-            <thead className="bg-slate-50/80 text-[10px] uppercase tracking-wider text-slate-400"><tr>{['Patient', 'Patient number', 'Assigned doctor', 'Change assignment', ''].map((label, index) => <th scope="col" key={index} className="px-5 py-3.5">{label || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
+            <thead className="bg-slate-50/80 text-xs font-semibold text-slate-400"><tr>{['Patient', 'Patient number', 'Assigned doctor', 'Change assignment', ''].map((label, index) => <th scope="col" key={index} className="px-5 py-3.5">{label || <span className="sr-only">Actions</span>}</th>)}</tr></thead>
             <tbody className="divide-y divide-slate-100">
               {(data?.rows ?? []).map((row) => {
                 const saved = row.assigned_doctor_id ?? '';
@@ -535,14 +535,14 @@ export function AdminAssignmentsPage({ reloadToken, mutate, onFatal }: AdminPage
                 const saving = savingRow === row.patient_number;
                 return <React.Fragment key={row.patient_number}>
                   <tr className="hover:bg-slate-50/60">
-                    <td className="px-5 py-4"><div className="flex items-center gap-3"><Avatar name={row.patient_name} /><div><p className="font-semibold text-slate-800">{row.patient_name || 'Unnamed patient'}</p><p className="mt-1 text-[11px] text-slate-400">{saved ? `Assigned to ${row.assigned_doctor_name || 'another doctor'}` : 'Not assigned'}</p></div></div></td>
-                    <td className="px-5 py-4 font-mono text-[11px] text-slate-500">{row.patient_number}</td>
+                    <td className="px-5 py-4"><div className="flex items-center gap-3"><Avatar name={row.patient_name} /><div><p className="font-semibold text-slate-800">{row.patient_name || 'Unnamed patient'}</p><p className="mt-1 text-xs text-slate-400">{saved ? `Assigned to ${row.assigned_doctor_name || 'another doctor'}` : 'Not assigned'}</p></div></div></td>
+                    <td className="px-5 py-4 font-mono text-xs text-slate-500">{row.patient_number}</td>
                     <td className="px-5 py-4 text-slate-500">{row.assigned_doctor_name || <span className="inline-flex items-center gap-1 text-amber-700"><Link2 className="h-3 w-3" />Unassigned</span>}</td>
                     <td className="px-5 py-4"><select aria-label={`Doctor for ${row.patient_name || row.patient_number}`} disabled={suspended || saving} value={chosen} onChange={(event) => setDrafts((previous) => ({ ...previous, [row.patient_number]: event.target.value }))} className={`${fieldClass} !w-full sm:!w-56 disabled:opacity-40`}><option value="">Unassigned</option>{doctors.map((doctor) => <option key={doctor.id} value={doctor.id}>{doctor.full_name}</option>)}</select></td>
-                    <td className="px-5 py-4"><div className="flex flex-wrap items-center justify-end gap-2"><BusyButton variant="secondary" busy={saving} disabled={suspended || chosen === saved} onClick={() => void assign(row, chosen || null)}>Save</BusyButton>{saved && <button type="button" disabled={suspended || saving} onClick={() => void assign(row, null)} className={`${secondaryButton} !px-3 !py-2 text-[11px]`}>Clear</button>}</div></td>
+                    <td className="px-5 py-4"><div className="flex flex-wrap items-center justify-end gap-2"><BusyButton variant="secondary" busy={saving} disabled={suspended || chosen === saved} onClick={() => void assign(row, chosen || null)}>Save</BusyButton>{saved && <button type="button" disabled={suspended || saving} onClick={() => void assign(row, null)} className={`${secondaryButton} !px-3 !py-2 text-xs`}>Clear</button>}</div></td>
                   </tr>
-                  {rowError?.key === row.patient_number && <tr><td colSpan={5} className="px-5 pb-4"><div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-[11px] text-rose-800"><X className="h-3.5 w-3.5 shrink-0" />{rowError.message}<button type="button" aria-label="Dismiss assignment error" onClick={() => setRowError(null)} className="ml-auto rounded p-1 hover:bg-rose-100"><X className="h-3.5 w-3.5" /></button></div></td></tr>}
-                  {suspended && <tr><td colSpan={5} className="px-5 pb-3 text-[11px] text-slate-400">This patient account is suspended, so assignments are read-only.</td></tr>}
+                  {rowError?.key === row.patient_number && <tr><td colSpan={5} className="px-5 pb-4"><div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs text-rose-800"><X className="h-3.5 w-3.5 shrink-0" />{rowError.message}<button type="button" aria-label="Dismiss assignment error" onClick={() => setRowError(null)} className="ml-auto rounded p-1 hover:bg-rose-100"><X className="h-3.5 w-3.5" /></button></div></td></tr>}
+                  {suspended && <tr><td colSpan={5} className="px-5 pb-3 text-xs text-slate-400">This patient account is suspended, so assignments are read-only.</td></tr>}
                 </React.Fragment>;
               })}
             </tbody>
@@ -624,10 +624,10 @@ export function AdminActivityPage({ reloadToken, onFatal }: AdminPageProps) {
         <div className="divide-y divide-slate-100">{(data?.rows ?? []).map((entry) => <article key={entry.id} className="flex items-start gap-4 px-5 py-5 sm:px-6">
           <span className={`mt-1.5 h-2 w-2 shrink-0 rounded-full ${entry.category === 'approvals' ? 'bg-amber-400' : entry.category === 'assignments' ? 'bg-teal-400' : 'bg-indigo-400'}`} />
           <div className="min-w-0 flex-1">
-            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">{entry.action}</h2><time dateTime={entry.created_at} className="text-[11px] text-slate-400">{formatAdminDate(entry.created_at, true)} MYT</time></div>
+            <div className="flex flex-wrap items-center justify-between gap-2"><h2 className="text-sm font-semibold">{entry.action}</h2><time dateTime={entry.created_at} className="text-xs text-slate-400">{formatAdminDate(entry.created_at, true)} MYT</time></div>
             {entry.subject_label && <p className="mt-1 text-xs font-medium text-slate-600">{entry.subject_label}{entry.patient_id ? ` · ${entry.patient_id}` : ''}</p>}
             <p className="mt-2 break-words text-xs leading-relaxed text-slate-500">{entry.detail}</p>
-            {entry.actor_email && <p className="mt-1 text-[11px] text-slate-400">{entry.actor_email}</p>}
+            {entry.actor_email && <p className="mt-1 text-xs text-slate-400">{entry.actor_email}</p>}
           </div>
         </article>)}</div>
         {data && !data.rows.length && <EmptyState title="No matching activity" description="Try clearing your filters or search for something else." />}

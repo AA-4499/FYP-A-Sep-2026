@@ -48,3 +48,17 @@ test("review flags have separate low, raised HbA1c, and missing-data filters", (
   assert.equal(reviewSignals(patients[3]).low, false);
   assert.equal(filterReviewPatients(patients, "review", "Chris").length, 0);
 });
+
+test("latestDay selects strictly the latest MYT calendar day and dashboardDate formats in MYT", () => {
+  const prevDayEveningMyt = Date.parse("2026-11-28T18:00:00+08:00");
+  const latestDayEarlyMyt = Date.parse("2026-11-29T00:24:00+08:00");
+  const latestDayNoonMyt = Date.parse("2026-11-29T12:24:00+08:00");
+  const summary = glucoseOverview([
+    reading(210, prevDayEveningMyt),
+    reading(100, latestDayEarlyMyt),
+    reading(110, latestDayNoonMyt),
+  ]);
+  assert.deepEqual(summary.latestDay.map(r => r.cgm), [100, 110]);
+  assert.equal(dashboardDate(latestDayEarlyMyt, true), "29 Nov 2026, 00:24");
+  assert.equal(dashboardDate(latestDayNoonMyt, true), "29 Nov 2026, 12:24");
+});

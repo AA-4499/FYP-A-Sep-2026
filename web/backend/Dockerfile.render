@@ -17,4 +17,4 @@ ENV PYTHONUNBUFFERED=1
 ENV FLASK_HOST=0.0.0.0
 ENV OMP_NUM_THREADS=1
 
-CMD ["gunicorn", "--chdir", "web/backend", "-w", "1", "--threads", "2", "--timeout", "180", "-b", "0.0.0.0:10000", "app:app"]
+CMD ["sh", "-c", "exec gunicorn --chdir web/backend -w 1 --threads 2 --timeout 180 -b 0.0.0.0:${PORT:-10000} app:app"]

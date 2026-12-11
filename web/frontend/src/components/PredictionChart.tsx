@@ -10,6 +10,7 @@ import {
   CartesianGrid,
   ComposedChart,
   Line,
+  ReferenceArea,
   ReferenceLine,
   ResponsiveContainer,
   Tooltip,
@@ -32,6 +33,22 @@ export interface PredictionChartSeries {
   points: ForecastPoint[];
   range?: RangeEnvelope | null;
 }
+export interface PredictionChartEvent {
+  id?: string;
+  kind: "meal" | "insulin" | "activity" | string;
+  at: string;
+  label: string;
+  shortLabel?: string;
+  durationMinutes?: number;
+}
+const eventColor = (kind: string) =>
+  kind === "meal"
+    ? "#0f766e"
+    : kind === "insulin"
+      ? "#2563eb"
+      : kind === "activity"
+        ? "#d97706"
+        : "#475569";
 const instant = (value: string) =>
   Date.parse(/[zZ]$|[+-]\d\d:\d\d$/.test(value) ? value : `${value}Z`);
 const clock = (value: number) => new Date(value).toISOString().slice(11, 16);
@@ -55,9 +72,17 @@ function ReadoutProbe({
 export function PredictionChart({
   series,
   loading,
+  clockLabel = 'UTC',
+  markSamples = false,
+  forecastStart,
+  events = [],
 }: {
   series: PredictionChartSeries[];
   loading: boolean;
+  clockLabel?: string;
+  markSamples?: boolean;
+  forecastStart?: string;
+  events?: PredictionChartEvent[];
 }) {
   const id = useId().replace(/:/g, "");
   const [focused, setFocused] = useState(true),
@@ -113,6 +138,34 @@ export function PredictionChart({
     : [];
   const shown = (item: PredictionChartSeries) =>
     !modelOnly && item.range ? `${item.key}_average` : item.key;
+  const plottedEvents = useMemo(() => {
+    if (!first || !last || !events.length) return [];
+    const sorted = events
+      .map((event) => ({ ...event, time: instant(event.at) }))
+      .filter(
+        (event) =>
+          Number.isFinite(event.time) &&
+          event.time >= first.timestamp &&
+          event.time <= last.timestamp,
+      )
+      .sort((a, b) => a.time - b.time);
+    const placed: Array<{ time: number; slot: number }> = [];
+    return sorted.map((event) => {
+      const nearbySlots = new Set(
+        placed
+          .filter((item) => Math.abs(item.time - event.time) < 45 * 60000)
+          .map((item) => item.slot),
+      );
+      let slot = 0;
+      while (nearbySlots.has(slot)) slot += 1;
+      placed.push({ time: event.time, slot });
+      return {
+        ...event,
+        slot,
+        color: eventColor(event.kind),
+      };
+    });
+  }, [events, first, last]);
 
   return (
     <div className="mt-5 text-black" data-testid="forecast-chart-design">
@@ -137,8 +190,7 @@ export function PredictionChart({
                   strokeDasharray={item.key === "scenario" ? "5 3" : undefined}
                 />
               </svg>
-              {item.key === "scenario" ? "What-if" : "Baseline"}{" "}
-              {!modelOnly && item.range ? "average" : "estimate"}
+              {item.label}{item.range && !modelOnly ? " average" : ""}
             </span>
           ))}
           {hasRanges && !modelOnly && (
@@ -164,20 +216,20 @@ export function PredictionChart({
             aria-label="Fit forecast vertical range"
             aria-pressed={focused}
             onClick={() => setFocused((value) => !value)}
-            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-medium text-black transition hover:bg-white hover:shadow-sm"
+            className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-2 text-[11px] font-medium text-black transition-colors hover:bg-white hover:shadow-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 active:scale-95 disabled:opacity-50"
           >
             <SlidersHorizontal size={12} />
             {focused ? "Show reference range" : "Fit forecast range"}
           </button>
         </div>
       </div>
-      <div className="mt-5 flex items-center justify-between text-[10px] font-medium uppercase tracking-wider text-black">
-        <span>Glucose · mg/dL</span>
+      <div className="mt-5 flex items-center justify-between text-xs font-semibold text-slate-600">
+        <span>Glucose (mg/dL)</span>
         <span>
           {first
             ? new Date(first.timestamp).toISOString().slice(0, 10)
             : "Forecast"}{" "}
-          · UTC
+          ({clockLabel})
         </span>
       </div>
       <div
@@ -321,12 +373,57 @@ export function PredictionChart({
                 }}
               />
             ))}
+            {forecastStart && Number.isFinite(instant(forecastStart)) && (
+              <ReferenceLine x={instant(forecastStart)} stroke="#64748b" strokeDasharray="4 4" label={{ value: 'Forecast begins', position: 'insideTopLeft', fontSize: 10, fill: '#475569' }} />
+            )}
+            {plottedEvents
+              .filter(
+                (event) =>
+                  event.kind === "activity" &&
+                  typeof event.durationMinutes === "number" &&
+                  event.durationMinutes > 0 &&
+                  last,
+              )
+              .map((event, index) => (
+                <ReferenceArea
+                  key={`area-${event.id ?? `${event.kind}-${event.time}-${index}`}`}
+                  x1={event.time}
+                  x2={Math.min(
+                    event.time + event.durationMinutes! * 60000,
+                    last!.timestamp,
+                  )}
+                  fill={event.color}
+                  fillOpacity={0.12}
+                  ifOverflow="discard"
+                />
+              ))}
+            {plottedEvents.map((event, index) => (
+              <ReferenceLine
+                key={`line-${event.id ?? `${event.kind}-${event.time}-${index}`}`}
+                x={event.time}
+                stroke={event.color}
+                strokeWidth={2}
+                strokeDasharray="4 3"
+                ifOverflow="discard"
+                label={{
+                  value: `${event.shortLabel ?? event.kind} ${clock(event.time)}`,
+                  position: "insideBottom",
+                  dy: -6 - (event.slot % 4) * 16,
+                  fontSize: 11,
+                  fontWeight: 700,
+                  fill: event.color,
+                  stroke: "#ffffff",
+                  strokeWidth: 4,
+                  paintOrder: "stroke",
+                }}
+              />
+            ))}
             {series.map((item) => (
               <Line
                 key={item.key}
                 type="linear"
                 dataKey={shown(item)}
-                name={`${item.key} average`}
+                name={item.label}
                 stroke={item.color}
                 strokeWidth={2.8}
                 strokeDasharray={item.key === "scenario" ? "7 4" : undefined}
@@ -335,9 +432,9 @@ export function PredictionChart({
                 activeDot={{ r: 5, stroke: "white", strokeWidth: 2 }}
                 dot={(props) => {
                   const row = props.payload as ChartRow | undefined;
-                  return row && row.timestamp === last?.timestamp ? (
+                  return row && typeof row[shown(item)] === 'number' && Number.isFinite(row[shown(item)]) && (markSamples || row.timestamp === last?.timestamp) ? (
                     <circle
-                      key={`${item.key}-end`}
+                      key={`${item.key}-${row.timestamp}`}
                       cx={props.cx}
                       cy={props.cy}
                       r={4}
@@ -363,6 +460,31 @@ export function PredictionChart({
           </div>
         )}
       </div>
+      {plottedEvents.length > 0 && (
+        <div
+          className="mt-3 flex flex-wrap items-center gap-2"
+          data-testid="prediction-event-markers"
+        >
+          <span className="text-[11px] font-semibold text-slate-500">
+            Simulated events:
+          </span>
+          {plottedEvents.map((event, index) => (
+            <span
+              key={event.id ?? `${event.kind}-${event.time}-${index}`}
+              className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-700"
+            >
+              <span
+                className="h-2 w-2 rounded-full"
+                style={{ backgroundColor: event.color }}
+              />
+              <span className="font-semibold text-slate-900">
+                {clock(event.time)}
+              </span>
+              <span>{event.label}</span>
+            </span>
+          ))}
+        </div>
+      )}
       {selected && (
         <div
           data-testid="prediction-chart-readout"
@@ -372,12 +494,12 @@ export function PredictionChart({
           <div className="flex items-center gap-2 text-black">
             <MoveHorizontal size={14} />
             <div>
-              <p className="text-[10px] font-medium uppercase tracking-wide">
+              <p className="text-xs font-semibold text-slate-600">
                 {inspectTime !== null ? "Inspecting" : "Forecast end"}
               </p>
               <p className="mt-0.5 text-xs font-semibold text-black">
                 {clock(selected.timestamp)}{" "}
-                <span className="font-normal text-black">UTC</span>
+                <span className="font-normal text-black">{clockLabel}</span>
               </p>
             </div>
           </div>
@@ -389,18 +511,17 @@ export function PredictionChart({
               return (
                 <div key={item.key}>
                   <p className="text-[11px] text-black">
-                    {item.key === "scenario" ? "What-if" : "Baseline"}{" "}
-                    {!modelOnly && item.range ? "average" : "estimate"}
+                    {item.label}{item.range && !modelOnly ? " average" : ""}
                   </p>
                   <p className="mt-0.5 text-lg font-semibold tracking-tight">
-                    {typeof value === "number" ? value.toFixed(1) : "—"}
+                    {typeof value === "number" ? value.toFixed(1) : "N/A"}
                     <span className="ml-1 text-[10px] font-normal tracking-normal text-black">
                       mg/dL
                     </span>
                   </p>
                   {!modelOnly && bounds && (
                     <p className="mt-0.5 text-[10px] text-black">
-                      Range {bounds[0].toFixed(0)}–{bounds[1].toFixed(0)}
+                      Range {bounds[0].toFixed(0)}-{bounds[1].toFixed(0)}
                     </p>
                   )}
                 </div>

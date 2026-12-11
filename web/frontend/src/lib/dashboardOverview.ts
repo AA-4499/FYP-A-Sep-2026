@@ -1,6 +1,20 @@
 import type { CGMReading, Patient } from "../types";
 
 export type ReviewFilter = "all" | "review" | "low" | "hba1c" | "missing";
+export const DASHBOARD_TIMEZONE = "Asia/Kuala_Lumpur";
+
+export function dashboardIsoDate(timestamp: number): string {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone: DASHBOARD_TIMEZONE,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(new Date(timestamp));
+  const y = parts.find(p => p.type === "year")?.value ?? "2026";
+  const m = parts.find(p => p.type === "month")?.value ?? "01";
+  const d = parts.find(p => p.type === "day")?.value ?? "01";
+  return `${y}-${m}-${d}`;
+}
 
 export function validReadings(readings: CGMReading[] = []) {
   return readings.filter(r => Number.isFinite(r.timestamp) && Number.isFinite(r.cgm) && r.cgm > 0)
@@ -10,11 +24,13 @@ export function validReadings(readings: CGMReading[] = []) {
 export function glucoseOverview(readings: CGMReading[] = []) {
   const rows = validReadings(readings);
   const latest = rows[rows.length - 1];
+  const latestIso = latest ? dashboardIsoDate(latest.timestamp) : "";
+  const latestDay = latest ? rows.filter(row => dashboardIsoDate(row.timestamp) === latestIso) : [];
   const count = rows.length;
   const percentage = (predicate: (value: number) => boolean) => count
     ? 100 * rows.filter(row => predicate(row.cgm)).length / count : NaN;
   return {
-    rows, latest,
+    rows, latest, latestDay,
     recent: latest ? rows.filter(row => row.timestamp >= latest.timestamp - 24 * 60 * 60 * 1000) : [],
     mean: count ? rows.reduce((sum, row) => sum + row.cgm, 0) / count : NaN,
     low: percentage(value => value < 70),
@@ -42,7 +58,7 @@ export function filterReviewPatients(patients: Patient[], filter: ReviewFilter, 
 export function dashboardDate(timestamp?: number, includeTime = false) {
   if (timestamp === undefined || !Number.isFinite(timestamp)) return "No dated readings";
   return new Intl.DateTimeFormat("en-GB", {
-    day: "numeric", month: "short", year: "numeric", timeZone: "UTC",
+    day: "numeric", month: "short", year: "numeric", timeZone: DASHBOARD_TIMEZONE,
     ...(includeTime ? { hour: "2-digit", minute: "2-digit", hour12: false } as const : {}),
   }).format(timestamp);
 }

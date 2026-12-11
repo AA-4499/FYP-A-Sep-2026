@@ -11,13 +11,14 @@ import {
 } from "lucide-react";
 import { DoctorDashboard } from "./doctor/DoctorDashboard";
 import { LongitudinalMonitoringView } from "./LongitudinalMonitoringView";
+import { GlucoseCalendarBar } from "./GlucoseCalendarBar";
 import type { Patient, NavigationModule } from "../types";
 import { clinicalValue } from "../lib/clinicalData";
 
 const panel =
-  "rounded-3xl border border-slate-200/80 bg-white p-5 shadow-sm sm:p-6";
+  "rounded-2xl border border-clinical-border bg-clinical-surface p-5 shadow-clinical-card sm:p-6";
 const action =
-  "inline-flex items-center justify-center gap-2 rounded-xl bg-teal-700 px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-teal-800 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600";
+  "inline-flex items-center justify-center gap-2 rounded-xl bg-clinical-primary px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-clinical-primaryHover active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-clinical-primary";
 const observed = (value: unknown) =>
   value != null && String(value).trim() !== "";
 const dateLabel = (value?: string) =>
@@ -45,10 +46,7 @@ function Heading({
         <Icon size={22} />
       </div>
       <div>
-        <p className="text-[10px] font-bold uppercase tracking-[.2em] text-teal-700">
-          {eyebrow}
-        </p>
-        <h1 className="mt-2 text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
+        <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
           {title}
         </h1>
         {description && <p className="mt-2 text-sm text-slate-500">{description}</p>}
@@ -65,7 +63,7 @@ function Metric({
 }) {
   return (
     <div className={panel}>
-      <p className="text-[11px] font-semibold text-slate-500">{label}</p>
+      <p className="text-xs font-semibold text-slate-500">{label}</p>
       <p className="mt-3 text-2xl font-bold tracking-tight text-slate-900">
         {value}
       </p>
@@ -92,11 +90,13 @@ export function PatientRegistry({
   onSelectPatient,
   currentPatient,
   onOpenRecord,
+  onOpenEvidence,
 }: {
   patients: Patient[];
   currentPatient: Patient;
   onSelectPatient: (id: string) => void;
   onOpenRecord: (id: string) => void;
+  onOpenEvidence?: (id: string) => void;
 }) {
   const [query, setQuery] = useState("");
   const [filter, setFilter] = useState("all");
@@ -146,7 +146,7 @@ export function PatientRegistry({
         </p>
         <div className="mt-4 max-h-[520px] overflow-auto">
           <table className="w-full text-left text-xs">
-            <thead className="sticky top-0 bg-white text-[10px] uppercase tracking-wide text-slate-400">
+            <thead className="sticky top-0 bg-white text-xs font-semibold text-slate-500">
               <tr>
                 {[
                   "Patient record",
@@ -178,7 +178,7 @@ export function PatientRegistry({
                     >
                       {p.name}
                     </button>
-                    <p className="mt-1 text-[10px] text-slate-400">
+                    <p className="mt-1 text-xs text-slate-400">
                       {p.condition || "Condition not recorded"}
                     </p>
                   </td>
@@ -190,12 +190,24 @@ export function PatientRegistry({
                   </td>
                   <td className="px-3">{p.cgmReadings?.length ?? 0}</td>
                   <td className="px-3">
-                    <button
-                      className="whitespace-nowrap font-semibold text-teal-700"
-                      onClick={() => onOpenRecord(p.id)}
-                    >
-                      Open record <ArrowRight size={12} className="inline" />
-                    </button>
+                    <div className="flex items-center gap-3">
+                      <button
+                        className="whitespace-nowrap font-semibold text-teal-700"
+                        onClick={() => onOpenRecord(p.id)}
+                      >
+                        Open record <ArrowRight size={12} className="inline" />
+                      </button>
+                      {onOpenEvidence && (
+                        <button
+                          type="button"
+                          className="inline-flex items-center gap-1 whitespace-nowrap rounded-lg border border-purple-200 bg-purple-50 px-2.5 py-1 text-xs font-semibold text-purple-800 hover:bg-purple-100 transition"
+                          onClick={() => onOpenEvidence(p.id)}
+                        >
+                          <Network size={12} />
+                          Evidence &amp; KG
+                        </button>
+                      )}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -272,7 +284,7 @@ export function PatientSnapshot({
             </p>
           </div>
         </div>
-        <p className="mt-5 rounded-xl bg-slate-50 p-3 text-[11px] leading-relaxed text-slate-500">
+        <p className="mt-5 rounded-xl bg-slate-50 p-3 text-xs leading-relaxed text-slate-500">
           No validated complication-risk probability, organ stress score, or
           clinician assessment is stored in this record. Those results are not
           inferred from a single laboratory measurement.
@@ -302,6 +314,7 @@ export function RecordedMonitoring({
         onNavigate={onNavigate}
         allowPatientSelection={allowPatientSelection}
       />
+      <GlucoseCalendarBar patient={patient} />
       <section className={panel}>
         <h2 className="text-sm font-bold">Meal and insulin context</h2>
         <p className="mt-2 text-xs text-slate-500">
@@ -349,12 +362,9 @@ export function RecordedGraph({ patient }: { patient: Patient }) {
       />
       <section className={panel}>
         <div className="rounded-2xl bg-teal-950 p-6 text-white">
-          <p className="text-[10px] uppercase tracking-widest text-teal-200">
-            Patient record
-          </p>
-          <h2 className="mt-2 break-all text-xl font-bold">{patient.id}</h2>
+          <h2 className="break-all text-xl font-bold">{patient.id}</h2>
           <p className="mt-2 text-xs text-teal-100">
-            {entries.length} recorded attributes · patient_summary
+            {entries.length} recorded attributes, patient summary
           </p>
         </div>
         <div className="mx-auto h-8 w-px bg-teal-200" />
@@ -366,7 +376,7 @@ export function RecordedGraph({ patient }: { patient: Patient }) {
               aria-pressed={key === selected}
               className={`rounded-2xl border p-4 text-left transition ${selected === key ? "border-teal-500 bg-teal-50 ring-1 ring-teal-500" : "border-slate-200 hover:border-teal-300"}`}
             >
-              <p className="text-[9px] font-semibold uppercase tracking-wider text-teal-600">
+              <p className="text-xs font-medium text-teal-600">
                 has recorded attribute
               </p>
               <p className="mt-2 text-xs font-semibold text-slate-600">{key}</p>
@@ -382,9 +392,7 @@ export function RecordedGraph({ patient }: { patient: Patient }) {
       </section>
       {selectedValue !== undefined && (
         <section className={panel}>
-          <p className="text-[10px] font-bold uppercase tracking-widest text-teal-700">
-            Selected relationship
-          </p>
+          
           <p className="mt-3 break-words text-sm">
             <strong>{patient.id}</strong> → has recorded attribute →{" "}
             <strong>{selected}</strong> → {String(selectedValue)}

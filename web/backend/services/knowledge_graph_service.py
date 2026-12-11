@@ -6,9 +6,11 @@ Patient-specific nodes and identifiers are not persisted to Aura.
 from __future__ import annotations
 
 import logging
+import math
 import re
 from typing import Any, Dict, Iterable, List, Mapping, Optional, Tuple
 
+from .kg_concept_normalization import canonical_concept_name, concept_lookup_key
 from .patient_service import get_patient
 
 logger = logging.getLogger(__name__)
@@ -35,29 +37,6 @@ _EDGE_LABELS = {
     "macrovascular_complication": "has macrovascular complication",
     "microvascular_complication": "has microvascular complication",
 }
-_ALIASES = {
-    "t2dm": "Type 2 Diabetes",
-    "type 2 diabetes": "Type 2 Diabetes",
-    "type 2 diabetes mellitus": "Type 2 Diabetes",
-    "t1dm": "Type 1 Diabetes",
-    "type 1 diabetes": "Type 1 Diabetes",
-    "type 1 diabetes mellitus": "Type 1 Diabetes",
-    "pad": "Peripheral Arterial Disease",
-    "chd": "Coronary Heart Disease",
-    "peripheral arterial disease": "Peripheral Arterial Disease",
-    "coronary heart disease": "Coronary Heart Disease",
-    "diabetic nephropathy": "Diabetic Nephropathy",
-    "nephropathy": "Diabetic Nephropathy",
-    "diabetic neuropathy": "Diabetic Neuropathy",
-    "neuropathy": "Diabetic Neuropathy",
-    "diabetic retinopathy": "Diabetic Retinopathy",
-    "retinopathy": "Diabetic Retinopathy",
-    "dka": "Diabetic Ketoacidosis",
-    "hypertension": "Hypertension",
-    "hyperlipidemia": "Hyperlipidemia",
-    "hyperuricemia": "Hyperuricemia",
-    "cerebrovascular disease": "Cerebrovascular Disease",
-}
 
 def _empty(value: Any) -> bool:
     return value is None or (isinstance(value, str) and value.strip().casefold() in _EMPTY)
@@ -81,8 +60,7 @@ def _names(value: Any) -> List[str]:
     return [part.strip() for part in re.split(r"[,;|\n]+", value) if part.strip() and not _empty(part)]
 
 def _canonical(value: str) -> str:
-    name = re.sub(r"\s+", " ", value.strip())
-    return _ALIASES.get(name.casefold(), name[:1].upper() + name[1:])
+    return canonical_concept_name(value)
 
 def _slug(value: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", value.casefold()).strip("-") or "condition"
@@ -140,7 +118,58 @@ def extract_patient_conditions(patient: Mapping[str, Any]) -> List[Dict[str, str
     return unique
 
 def _concept_key(value: str) -> str:
-    return re.sub(r"[^a-z0-9]+", " ", _canonical(value).casefold()).strip()
+    return concept_lookup_key(value)
+
+
+def _finite_number(value: Any) -> Optional[float]:
+    if value is None or isinstance(value, bool) or _empty(value):
+        return None
+    try:
+        parsed = float(value)
+        return parsed if math.isfinite(parsed) else None
+    except (TypeError, ValueError):
+        return None
+
+
+def extract_patient_signals(patient: Mapping[str, Any]) -> Dict[str, Any]:
+    """Extract non-PII glycemic and metabolic summary signals from a patient record."""
+    recorded = patient.get("recorded_fields")
+    merged: Mapping[str, Any] = {**recorded, **patient} if isinstance(recorded, Mapping) else patient
+    signals: Dict[str, Any] = {}
+
+    hba1c = _finite_number(_first(merged, ("hba1c", "hba1c_pct", "hba1c_value")))
+    if hba1c is None:
+        hba1c_mmol = _finite_number(merged.get("HbA1c (mmol/mol)"))
+        if hba1c_mmol is not None and hba1c_mmol > 0:
+            hba1c = round(hba1c_mmol * 0.09148 + 2.152, 1)
+    if hba1c is not None and 3.0 <= hba1c <= 25.0:
+        signals["hba1c"] = hba1c
+
+    fasting = _finite_number(_first(merged, ("fasting_glucose", "fastingGlucose")))
+    if fasting is None:
+        fasting_mgdl = _finite_number(merged.get("Fasting Plasma Glucose (mg/dl)"))
+        if fasting_mgdl is not None and fasting_mgdl > 0:
+            fasting = round(fasting_mgdl / 18.0182, 1)
+    if fasting is not None and 1.0 <= fasting <= 40.0:
+        signals["fasting_glucose"] = fasting
+
+    bmi = _finite_number(_first(merged, ("bmi", "BMI (kg/m\u00b2)", "bmi_value")))
+    if bmi is not None and 10.0 <= bmi <= 80.0:
+        signals["bmi"] = bmi
+
+    egfr = _finite_number(_first(merged, ("egfr", "Estimated Glomerular Filtration Rate  (ml/min/1.73m\u00b2)")))
+    if egfr is not None and 0.0 < egfr <= 250.0:
+        signals["egfr"] = egfr
+
+    tir = _finite_number(_first(merged, ("time_in_range_pct", "timeInRangePct")))
+    if tir is not None and 0.0 <= tir <= 100.0:
+        signals["time_in_range_pct"] = tir
+
+    hypo = _first(merged, ("hypoglycemia_status", "hypoglycemia", "had_hypoglycemia", "Hypoglycemia (yes/no)", "hypoglycemiaStatus"))
+    if hypo is not None and _true(hypo):
+        signals["hypoglycemia"] = True
+
+    return signals
 
 
 def _concept_node_data(concept: Mapping[str, Any]) -> Dict[str, Any]:
@@ -159,10 +188,21 @@ def _concept_node_data(concept: Mapping[str, Any]) -> Dict[str, Any]:
     }
 
 
+_SIGNAL_CONCEPTS: Dict[str, Tuple[str, ...]] = {
+    "hba1c": ("HbA1c",),
+    "fasting_glucose": ("Fasting Plasma Glucose",),
+    "bmi": ("BMI",),
+    "egfr": ("eGFR",),
+    "time_in_range_pct": ("Time in Range", "CGM"),
+    "hypoglycemia": ("Hypoglycemia",),
+}
+
+
 def _compose_patient_graph(
     patient_id: str,
     conditions: List[Dict[str, str]],
     clinical_graph: Mapping[str, Any],
+    signals: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     """Compose a selected patient's graph in memory without persisting PHI to Aura."""
     nodes_by_id: Dict[str, Dict[str, Any]] = {
@@ -231,6 +271,21 @@ def _compose_patient_graph(
                 "evidenceStatus": "matched",
             }
         }
+
+    if isinstance(signals, Mapping):
+        for sig_key, concept_names in _SIGNAL_CONCEPTS.items():
+            if signals.get(sig_key) is None:
+                continue
+            for sig_concept_name in concept_names:
+                concept = clinical_by_key.get(_concept_key(sig_concept_name))
+                if not concept:
+                    continue
+                concept_data = _concept_node_data(concept)
+                concept_id = concept_data["id"]
+                if not concept_id:
+                    continue
+                nodes_by_id.setdefault(concept_id, {"data": concept_data})
+                matched_concept_ids.add(concept_id)
 
     # Surface only one-hop context around matched concepts. Evidence status is
     # carried through unchanged so downstream analysis can reject candidates.
@@ -318,4 +373,41 @@ def get_patient_knowledge_graph(
         # store is unavailable; the Clinical Concepts/Analysis tabs show errors.
         clinical_graph = {"nodes": [], "edges": []}
 
-    return _compose_patient_graph(patient_id, conditions, clinical_graph)
+    signals = extract_patient_signals(patient)
+    result = _compose_patient_graph(patient_id, conditions, clinical_graph, signals=signals)
+    try:
+        from .prediction_history_kg_service import build_prediction_history_shap_elements
+        history_elements = build_prediction_history_shap_elements(patient_id)
+    except Exception as exc:
+        logger.warning("Could not load prediction history while composing patient KG: %s", type(exc).__name__)
+        history_elements = {"nodes": [], "edges": [], "prediction_history_count": 0, "shap_feature_count": 0}
+
+    existing_node_ids = {
+        str(node.get("data", {}).get("id") or "")
+        for node in result["elements"]["nodes"]
+        if isinstance(node, Mapping) and isinstance(node.get("data"), Mapping)
+    }
+    existing_edge_ids = {
+        str(edge.get("data", {}).get("id") or "")
+        for edge in result["elements"]["edges"]
+        if isinstance(edge, Mapping) and isinstance(edge.get("data"), Mapping)
+    }
+    for node in history_elements.get("nodes") or []:
+        nid = str((node.get("data") or {}).get("id") or "") if isinstance(node, Mapping) else ""
+        if nid and nid not in existing_node_ids:
+            result["elements"]["nodes"].append(node)
+            existing_node_ids.add(nid)
+    for edge in history_elements.get("edges") or []:
+        eid = str((edge.get("data") or {}).get("id") or "") if isinstance(edge, Mapping) else ""
+        if eid and eid not in existing_edge_ids:
+            result["elements"]["edges"].append(edge)
+            existing_edge_ids.add(eid)
+
+    result["stats"]["total_nodes"] = len(result["elements"]["nodes"])
+    result["stats"]["total_edges"] = len(result["elements"]["edges"])
+    result["stats"]["prediction_history_count"] = int(history_elements.get("prediction_history_count") or 0)
+    result["stats"]["shap_feature_count"] = int(history_elements.get("shap_feature_count") or 0)
+
+    if signals:
+        result["signals"] = signals
+    return result

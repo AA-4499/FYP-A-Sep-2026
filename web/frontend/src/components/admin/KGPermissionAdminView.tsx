@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { CheckCircle2, KeyRound, RefreshCw, ShieldCheck } from "lucide-react";
 import { getSupabaseClient } from "../../lib/supabase";
-import { getForecastApiUrl } from "../../lib/forecast";
+import { getKnowledgeGraphApiUrl } from "../../lib/knowledgeGraphApi";
 
 type Permission = {
   user_id: string;
@@ -17,7 +17,7 @@ async function requestApi<T>(path: string, method = "GET", body?: unknown): Prom
   const { data, error } = await client.auth.getSession();
   if (error) throw new Error(error.message);
   if (!data.session) throw new Error("Sign in with an Admin account.");
-  const base = getForecastApiUrl();
+  const base = getKnowledgeGraphApiUrl();
   if (!base) throw new Error("The Python backend is not configured.");
   const response = await fetch(base + path, {
     method,
@@ -103,7 +103,7 @@ export function KGPermissionAdminView() {
         <h2 className="text-base font-bold text-slate-900">Grant or revoke a permission</h2>
         <form onSubmit={save} className="mt-4 grid gap-3 sm:grid-cols-2">
           <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Supabase user UUID<input required className={field} value={userId} onChange={e => setUserId(e.target.value)} placeholder="Paste the user's auth UUID" /></label>
-          <label className="text-xs font-semibold text-slate-600">Permission<select className={field} value={permission} onChange={e => setPermission(e.target.value as "kg_reviewer" | "kg_curator")}><option value="kg_reviewer">KG reviewer — verify evidence and review proposals</option><option value="kg_curator">KG curator — future publication and rollback controls</option></select></label>
+          <label className="text-xs font-semibold text-slate-600">Permission<select className={field} value={permission} onChange={e => setPermission(e.target.value as "kg_reviewer" | "kg_curator")}><option value="kg_reviewer">KG reviewer - verify evidence and review proposals</option><option value="kg_curator">KG curator - future publication and rollback controls</option></select></label>
           <label className="text-xs font-semibold text-slate-600">Action<select className={field} value={enabled ? "grant" : "revoke"} onChange={e => setEnabled(e.target.value === "grant")}><option value="grant">Grant</option><option value="revoke">Revoke</option></select></label>
           <label className="text-xs font-semibold text-slate-600 sm:col-span-2">Reason<input required className={field} value={reason} onChange={e => setReason(e.target.value)} placeholder="Record the administrative reason" /></label>
           <div className="sm:col-span-2"><button disabled={busy} className="inline-flex items-center gap-2 rounded-xl bg-indigo-700 px-4 py-2.5 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-50"><KeyRound className="h-4 w-4" />{busy ? "Saving…" : enabled ? "Grant permission" : "Revoke permission"}</button></div>
@@ -116,7 +116,7 @@ export function KGPermissionAdminView() {
           <div className="mt-4 overflow-x-auto"><table className="w-full text-left text-xs"><thead className="text-slate-500"><tr><th className="py-2 pr-4">User UUID</th><th className="py-2 pr-4">Permission</th><th className="py-2 pr-4">Granted by</th><th className="py-2">Reason</th></tr></thead><tbody>{permissions.map((item, i) => <tr key={item.user_id + item.permission} className="border-t border-slate-100"><td className="max-w-56 break-all py-3 pr-4 font-mono">{item.user_id}</td><td className="py-3 pr-4 font-semibold">{item.permission.replace("kg_", "")}</td><td className="max-w-48 break-all py-3 pr-4 font-mono">{item.granted_by}</td><td className="py-3 text-slate-600">{item.reason}</td></tr>)}</tbody></table></div>
         )}
       </section>
-      <p className="rounded-xl border border-slate-200 bg-white p-3 text-[11px] leading-5 text-slate-500">These permissions control proposal review access only. Curator publication and Aura rollback are intentionally not enabled in this release.</p>
+      <p className="rounded-xl border border-slate-200 bg-white p-3 text-xs leading-5 text-slate-500">These permissions control proposal review access only. Curator publication and Aura rollback are intentionally not enabled in this release.</p>
     </div>
   );
 }

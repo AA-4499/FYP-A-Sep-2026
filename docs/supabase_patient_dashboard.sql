@@ -58,12 +58,15 @@ begin
 end;
 $$;
 
--- SECURITY INVOKER retains table RLS. No caller-supplied user/record identifier.
+-- Initial dashboard also supports installations before care-team assignments exist.
+-- The Admin migration adds assigned-doctor details with active-account checks.
+-- SECURITY INVOKER retains clinical table RLS.
 -- Null measurements remain null; no demo records, inferred risks, or ID numbers.
 create or replace function public.get_my_patient_dashboard()
 returns jsonb language sql stable security invoker set search_path = '' as $$
   select jsonb_build_object(
     'profile', jsonb_build_object('id', p.id, 'full_name', p.full_name, 'patient_id', p.patient_id),
+    'assigned_doctor', null,
     'summary', (
       select jsonb_build_object(
         'Patient Number', s."Patient Number"::text,

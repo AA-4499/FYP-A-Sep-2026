@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from "react";
 import type { Session, User } from "@supabase/supabase-js";
-import { CheckCircle2, LogOut, RefreshCw } from "lucide-react";
+import { AlertTriangle, LogOut, RefreshCw } from "lucide-react";
 import { getSupabaseClient, clearSupabasePatientCache } from "../lib/supabase";
-import { accessErrorMessage, authErrorMessage, authSessionEventAction, fetchAccessState } from "../lib/accountAuth";
+import { accessErrorMessage, authErrorMessage, authSessionEventAction, fetchAccessState, isDoctorInvitationUrl } from "../lib/accountAuth";
 import type { AccessState } from "../lib/accountAuth";
 import type { UserRole } from "../types";
 import { AccountAuthView } from "./AccountAuthView";
@@ -23,9 +23,10 @@ export function AuthGateway({ renderWorkspace }: Props) {
   const [user, setUser] = useState<User | null>(null);
   const [checking, setChecking] = useState(true);
   const [demo, setDemo] = useState(false);
+  const [invitation, setInvitation] = useState(() => isDoctorInvitationUrl(window.location.search, window.location.hash));
   const [recovery, setRecovery] = useState(
     () =>
-      new URLSearchParams(window.location.search).get("auth") === "recovery",
+      new URLSearchParams(window.location.search).get("auth") === "recovery" || invitation,
   );
   const [error, setError] = useState(
     () =>
@@ -34,6 +35,7 @@ export function AuthGateway({ renderWorkspace }: Props) {
       ) || "",
   );
   const [retry, setRetry] = useState(0);
+  const [notice, setNotice] = useState('');
   const [access, setAccess] = useState<AccessState | null>(null);
   const [accessLoading, setAccessLoading] = useState(false);
   const [accessError, setAccessError] = useState("");
@@ -75,6 +77,9 @@ export function AuthGateway({ renderWorkspace }: Props) {
         setAccessLoading(false);
         setDemo(false);
         setChecking(false);
+        setAccess(null);
+        setAccessError("");
+        setAccessLoading(false);
         return;
       }
       if (action === "restore" && nextSession) {
@@ -179,6 +184,7 @@ export function AuthGateway({ renderWorkspace }: Props) {
       if (failure) throw failure;
       acceptedUserId.current = null;
       setRecovery(false);
+      setInvitation(false);
       setError("");
       setDemo(false);
       setUser(null);
@@ -217,14 +223,18 @@ export function AuthGateway({ renderWorkspace }: Props) {
       <AccountAuthView
         key={recovery ? "recovery" : "signin"}
         recovery={recovery}
+        invitation={invitation}
         initialError={error}
+        initialNotice={notice}
         onSignedIn={(next) => {
           acceptedUserId.current = next.user.id;
           clearSupabasePatientCache();
           setUser(null);
           setDemo(false);
           setRecovery(false);
+          setInvitation(false);
           setError("");
+          setNotice('');
           setChecking(true);
           setSession(next);
         }}
@@ -233,6 +243,9 @@ export function AuthGateway({ renderWorkspace }: Props) {
           setSession(null);
           setUser(null);
           setRecovery(false);
+          setInvitation(false);
+          setError('');
+          setNotice('Password saved. Sign in with your email and new password.');
           window.history.replaceState(null, "", window.location.pathname);
         }}
         onPreview={() => setDemo(true)}
@@ -277,7 +290,7 @@ export function AuthGateway({ renderWorkspace }: Props) {
     return (
       <AccountStatus
         title="Doctor application under review"
-        message="Your application has been received. An administrator will verify your professional registration; once approved, sign in again to open your Doctor workspace."
+        message="Your application has been received. Doctor onboarding now requires an administrator invitation. Contact your administrator about this older application."
         onExit={signOut}
       />
     );
@@ -341,11 +354,8 @@ function AccountStatus({
 }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 p-6">
-      <section className="w-full max-w-lg space-y-5 rounded-3xl border border-slate-200 bg-white p-8 shadow-sm">
-        <CheckCircle2 className="h-9 w-9 text-blue-600" />
-        <p className="text-xs font-bold uppercase tracking-widest text-blue-600">
-          DiaTwin account
-        </p>
+      <section className="w-full max-w-lg space-y-5 rounded-2xl border border-clinical-border bg-clinical-surface p-8 shadow-clinical-card">
+        <AlertTriangle className="h-9 w-9 text-amber-600" />
         <h1 className="text-2xl font-bold text-slate-900">{title}</h1>
         <p className="text-sm leading-relaxed text-slate-500">{message}</p>
         {children}
@@ -353,7 +363,7 @@ function AccountStatus({
           {onRetry && (
             <button
               onClick={onRetry}
-              className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm text-slate-600"
+              className="flex items-center gap-2 rounded-xl border border-slate-200 px-4 py-2.5 text-sm text-slate-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 active:scale-95 disabled:opacity-50"
             >
               <RefreshCw className="h-4 w-4" />
               Check again
@@ -361,7 +371,7 @@ function AccountStatus({
           )}
           <button
             onClick={onExit}
-            className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white"
+            className="flex items-center gap-2 rounded-xl bg-blue-600 px-4 py-2.5 text-sm font-semibold text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-600 active:scale-95 disabled:opacity-50"
           >
             <LogOut className="h-4 w-4" />
             Sign out

@@ -142,6 +142,9 @@ class KGGuardrailServiceTests(unittest.TestCase):
         self.assertTrue(any(n["rule_id"] == "OBSERVATIONAL_SIGN_REVIEW" for n in result["notices"]))
 
     def test_prediction_lookup_is_bound_to_id_and_patient(self):
+        # This test exercises the real REST lookup, unlike other service tests
+        # that intentionally replace _fetch_saved_prediction in setUp.
+        self.patches[0].stop()
         response = Mock(ok=True)
         response.json.return_value = [self.row]
         with patch.object(guardrails, "supabase_config", return_value=("https://example.test", "server-secret")), \

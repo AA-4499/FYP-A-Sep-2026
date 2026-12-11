@@ -197,7 +197,7 @@ export const ClinicalOntologyView: React.FC = () => {
         details: [
           { label: "Category", value: node.category || "Uncategorised" },
           { label: "Source references", value: (node.sourceRefs || []).join(", ") || "Not recorded" },
-          { label: "Scope", value: node.scope || "Type 2 Diabetes" },
+          { label: "Scope", value: node.scope || "Not recorded" },
           { label: "Schema version", value: node.schemaVersion || "t2dm-medical-kg-v1" },
         ],
       })),

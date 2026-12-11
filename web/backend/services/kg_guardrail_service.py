@@ -121,6 +121,25 @@ def _fetch_saved_prediction(patient_id: str, prediction_id: str) -> Dict[str, An
     return dict(rows[0])
 
 
+def _forecast_timestamp(value: Any) -> datetime:
+    """Parse a timezone-aware ISO timestamp from a saved forecast point."""
+    if not isinstance(value, str) or not value.strip():
+        raise GuardrailPredictionValidationError(
+            "The saved forecast contains a missing or invalid timestamp."
+        )
+    try:
+        parsed = datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+    except ValueError:
+        raise GuardrailPredictionValidationError(
+            "The saved forecast contains a timestamp that is not valid ISO 8601."
+        ) from None
+    if parsed.tzinfo is None or parsed.utcoffset() is None:
+        raise GuardrailPredictionValidationError(
+            "Forecast timestamps must include an explicit timezone."
+        )
+    return parsed
+
+
 def _validated_points(output: Mapping[str, Any]) -> Tuple[List[float], List[float], List[int]]:
     baseline_raw = output.get("baseline")
     scenario_raw = output.get("scenario")
@@ -136,6 +155,7 @@ def _validated_points(output: Mapping[str, Any]) -> Tuple[List[float], List[floa
 
     baseline: List[float] = []
     scenario: List[float] = []
+    timestamps: List[datetime] = []
     for raw_base, raw_scenario in zip(baseline_raw, scenario_raw):
         base_point = _json_object(raw_base, "baseline point")
         scenario_point = _json_object(raw_scenario, "scenario point")
@@ -148,26 +168,48 @@ def _validated_points(output: Mapping[str, Any]) -> Tuple[List[float], List[floa
             raise GuardrailPredictionValidationError(
                 "The saved forecast contains a non-finite or non-positive glucose value."
             )
+        base_timestamp = _forecast_timestamp(base_point.get("timestamp"))
+        scenario_timestamp = _forecast_timestamp(scenario_point.get("timestamp"))
+        if base_timestamp != scenario_timestamp:
+            raise GuardrailPredictionValidationError(
+                "Baseline and scenario timestamps must align at every forecast point."
+            )
+        if timestamps and base_timestamp <= timestamps[-1]:
+            raise GuardrailPredictionValidationError(
+                "Forecast timestamps must be strictly increasing."
+            )
         baseline.append(base_value)
         scenario.append(scenario_value)
+        timestamps.append(base_timestamp)
+
+    # Derive the sampled horizons from the actual saved timestamps. Do not
+    # silently assume a 15-minute cadence when timestamps or model metadata
+    # disagree with that assumption.
+    derived_horizons: List[int] = []
+    anchor = timestamps[0]
+    for timestamp in timestamps[1:]:
+        minutes = (timestamp - anchor).total_seconds() / 60.0
+        rounded = int(round(minutes))
+        if minutes <= 0 or abs(minutes - rounded) > 1e-6:
+            raise GuardrailPredictionValidationError(
+                "Forecast timestamps must define positive whole-minute horizons."
+            )
+        derived_horizons.append(rounded)
 
     raw_horizons = output.get("horizons_minutes")
-    if isinstance(raw_horizons, list) and len(raw_horizons) == len(scenario) - 1:
-        horizons = []
-        for value in raw_horizons:
-            horizon = _finite_number(value)
-            if horizon is None or horizon <= 0:
+    if raw_horizons is not None:
+        if not isinstance(raw_horizons, list) or len(raw_horizons) != len(derived_horizons):
+            raise GuardrailPredictionValidationError(
+                "The saved forecast horizons do not match its sampled points."
+            )
+        for raw_horizon, derived in zip(raw_horizons, derived_horizons):
+            horizon = _finite_number(raw_horizon)
+            if horizon is None or horizon <= 0 or abs(horizon - derived) > 1e-6:
                 raise GuardrailPredictionValidationError(
-                    "The saved forecast contains an invalid horizon."
+                    "The saved forecast horizons disagree with the point timestamps."
                 )
-            horizons.append(int(round(horizon)))
-    else:
-        # The browser v3 forecast stores an anchor followed by 15-minute model outputs.
-        # This is a fallback label only; it does not interpolate missing predictions.
-        horizons = [15 * index for index in range(1, len(scenario))]
 
-    return baseline, scenario, horizons
-
+    return baseline, scenario, derived_horizons
 
 def _scenario_event_kinds(output: Mapping[str, Any]) -> Tuple[set[str], List[Dict[str, Any]]]:
     plans = output.get("plans")

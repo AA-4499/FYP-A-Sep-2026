@@ -42,7 +42,7 @@ RETURN
     coalesce(r.evidenceNote, '') AS evidenceNote,
     coalesce(r.evidenceStatus, 'candidate_for_review') AS evidenceStatus,
     coalesce(r.evidenceType, 'literature') AS evidenceType,
-    coalesce(r.scope, 'Type 2 Diabetes') AS scope,
+    coalesce(r.scope, '') AS scope,
     coalesce(r.schemaVersion, 't2dm-medical-kg-v1') AS schemaVersion
 ORDER BY sourceName, predicate, targetName
 """
@@ -139,7 +139,7 @@ def _read_graph(tx) -> Dict[str, Any]:
             "evidenceNote": str(record.get("evidenceNote") or ""),
             "evidenceStatus": evidence_status,
             "evidenceType": str(record.get("evidenceType") or "literature"),
-            "scope": str(record.get("scope") or "Type 2 Diabetes"),
+            "scope": str(record.get("scope") or ""),
             "schemaVersion": str(record.get("schemaVersion") or "t2dm-medical-kg-v1"),
         })
 

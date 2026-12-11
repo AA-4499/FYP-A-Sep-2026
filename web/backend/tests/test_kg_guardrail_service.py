@@ -194,6 +194,12 @@ class KGGuardrailServiceTests(unittest.TestCase):
         self.graph["edges"][1]["scope"] = "Type 1 Diabetes"
         self.assertEqual([], self._evaluate()["alerts"])
 
+        self.graph["edges"] = [
+            _edge("Blood Glucose", "SUPPORTS_ASSESSMENT_OF", "Hypoglycemia")
+        ]
+        self.graph["edges"][0]["scope"] = ""
+        self.assertEqual([], self._evaluate()["alerts"])
+
     def test_renal_context_and_bolus_returns_gap_not_dose_advice(self):
         self.patient["egfr"] = 44.0
         result = self._evaluate()

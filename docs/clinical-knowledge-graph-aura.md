@@ -30,7 +30,7 @@ This service connects using the Bolt URI and the Neo4j Python driver. The Aura Q
 
 ## Seed the new Aura instance
 
-A newly created Aura instance starts empty; changing the URI does not copy data from the previous instance. **This branch currently does not contain the curated Cypher seed files for the shared `:MedicalConcept` catalogue.** Recover the reviewed seed package from the team's controlled copy and inspect it before running it against the new Aura instance. The previously used package was reported to contain 37 concepts and 42 relationships, but those counts cannot be reproduced from the checked-in source files alone.
+A newly created Aura instance starts empty; changing the URI does not copy data from the previous instance. The curated source package is checked into this branch at `knowledge_graph/clinical_t2dm_kg_pack_reconciled_clean/knowledge_graph/clinical_t2dm/`. Review its `README.md`, `EVIDENCE_REVIEW_NOTES.md`, `RELATIONSHIP_SEMANTICS.md`, `relationship_evidence_matrix.csv`, bibliography and audit/seed Cypher before any database operation. The package's source inventory contains 42 candidate relationship rows; this is not proof that the live Aura instance currently contains those 42 relationships. Historical counts from a prior audit must be rechecked against the configured live instance using read-only queries.
 
 Do not use `knowledge_graph/seed_graph.py` to populate this shared clinical graph. That legacy scaffold creates patient-specific `Patient`, `Biomarker`, and `RiskFactor` nodes, whereas the integrated Doctor Knowledge Graph reads reusable `:MedicalConcept` nodes from Aura and composes each patient's graph in memory from Supabase.
 

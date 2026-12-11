@@ -59,6 +59,12 @@ from services.clinical_knowledge_sources_service import (
     ClinicalKnowledgeSourcesUnavailableError,
     get_clinical_knowledge_sources,
 )
+from services.kg_guardrail_service import (
+    KGGuardrailUnavailableError,
+    GuardrailPredictionValidationError,
+    evaluate_whatif_guardrails,
+)
+
 from services.kg_change_management_service import (
     KGChangeManagementUnavailableError,
     KGProposalValidationError,
@@ -568,6 +574,33 @@ def doctor_patient_knowledge_graph_analysis(patient_id: str):
     except RuntimeError as exc:
         app.logger.warning("Patient KG analysis unavailable: %s", type(exc).__name__)
         return jsonify({"error": str(exc)}), 503
+
+
+# --------------------------------------------------------------------------
+# KG-grounded What-If Guardrails (WP1)
+# --------------------------------------------------------------------------
+
+@app.route("/api/doctor/patients/<patient_id>/whatif-guardrails", methods=["POST"])
+@require_auth(frozenset({"doctor"}))
+def doctor_patient_whatif_guardrails(patient_id: str):
+    """Evaluate a saved What-If snapshot against reviewed clinical KG evidence."""
+    denial = _verify_doctor_patient_assignment(patient_id)
+    if denial is not None:
+        return denial
+    payload = request.get_json(silent=True)
+    if not isinstance(payload, dict):
+        return jsonify({"error": "Provide a JSON object with contract_version and prediction_id."}), 400
+    try:
+        result = evaluate_whatif_guardrails(patient_id, payload)
+        return jsonify(result)
+    except GuardrailPredictionValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except LookupError as exc:
+        return jsonify({"error": str(exc)}), 404
+    except (KGGuardrailUnavailableError, ClinicalKnowledgeGraphUnavailableError,
+            ClinicalKnowledgeSourcesUnavailableError, SupabaseStorageError) as exc:
+        app.logger.warning("What-If guardrail evaluation unavailable: %s", type(exc).__name__)
+        return jsonify({"error": "The saved prediction, patient record, bibliography or clinical KG could not be verified. No guardrail clearance was produced.", "status": "unavailable"}), 503
 
 
 # --------------------------------------------------------------------------

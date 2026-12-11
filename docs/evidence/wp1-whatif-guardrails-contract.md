@@ -69,7 +69,7 @@ Before rule evaluation:
 3. Load exactly one saved snapshot for `id + patient_id`.
 4. Verify the row's `patient_id`, `output.patient_id`, `model_sha256` and `output.model_sha256` are consistent.
 5. Require a supported `gru` prediction and a genuinely changed What-If scenario (`scenario_enabled = true`).
-6. Validate baseline/scenario point arrays, alignment, finite numeric glucose values and positive units.
+6. Validate baseline/scenario point arrays, exact timestamp alignment, timezone-aware and strictly increasing timestamps, finite numeric glucose values and positive units. Derive forecast horizons from the saved timestamps; if an explicit `horizons_minutes` array exists, require it to match those timestamps exactly.
 7. Validate optional SHAP provenance and shape before using it for a model-diagnostic notice.
 8. Load the authoritative patient summary and read-only Aura graph.
 9. Use only relationships with `evidenceStatus = reviewed`, non-empty evidence notes, a Type 2 Diabetes scope and source IDs that resolve against the checked-in bibliography. Everything else is excluded from clinical reasoning.

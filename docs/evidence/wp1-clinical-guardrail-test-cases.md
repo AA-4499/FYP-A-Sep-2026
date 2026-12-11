@@ -31,6 +31,7 @@
 | WG-G05 | A relevant low/high signal occurs but its required edge is candidate/unreviewed. | No clinically grounded alert; return an evidence gap and excluded-edge counts. |
 | WG-G06 | Baseline is low but changed scenario has no low value. | Do not claim the changed plan caused a low event; retain both curves only as context. |
 | WG-G07 | Forecast has NaN, Infinity, zero/negative glucose or mismatched baseline/scenario lengths. | Reject the saved output; no partial rule evaluation. |
+| WG-G16 | Baseline/scenario timestamps differ, are missing, lack a timezone, are non-increasing, or conflict with `horizons_minutes`. | Reject the saved output; derive horizons only from aligned timestamps and never assume a cadence. |
 | WG-G08 | Saved prediction is baseline-only (`scenario_enabled=false`). | Reject as not a What-If scenario. |
 | WG-G09 | Saved forecast is missing SHAP. | Continue eligible non-SHAP rules; do not fabricate attributions. |
 | WG-G10 | SHAP method, prediction digest, predicted value or additivity metadata is inconsistent. | Do not use SHAP for model diagnostics; record a provenance limitation. |

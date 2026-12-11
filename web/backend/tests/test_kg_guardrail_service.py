@@ -235,6 +235,36 @@ class KGGuardrailServiceTests(unittest.TestCase):
             with self.assertRaises(LookupError):
                 self._evaluate()
 
+    def test_forecast_horizons_are_derived_from_saved_timestamps(self):
+        output = _row()["output"]
+        output.pop("horizons_minutes")
+        _, _, horizons = guardrails._validated_points(output)
+        self.assertEqual([15, 30], horizons)
+
+    def test_forecast_horizons_must_match_timestamps(self):
+        output = _row()["output"]
+        output["horizons_minutes"] = [10, 30]
+        with self.assertRaises(guardrails.GuardrailPredictionValidationError):
+            guardrails._validated_points(output)
+
+    def test_baseline_and_scenario_timestamps_must_align(self):
+        output = _row()["output"]
+        output["scenario"][1]["timestamp"] = "2026-12-11T00:20:00Z"
+        with self.assertRaises(guardrails.GuardrailPredictionValidationError):
+            guardrails._validated_points(output)
+
+    def test_forecast_timestamps_must_be_timezone_aware_and_increasing(self):
+        output = _row()["output"]
+        output["baseline"][1]["timestamp"] = "2026-12-11T00:15:00"
+        output["scenario"][1]["timestamp"] = "2026-12-11T00:15:00"
+        with self.assertRaises(guardrails.GuardrailPredictionValidationError):
+            guardrails._validated_points(output)
+        output = _row()["output"]
+        output["baseline"][2]["timestamp"] = "2026-12-11T00:10:00Z"
+        output["scenario"][2]["timestamp"] = "2026-12-11T00:10:00Z"
+        with self.assertRaises(guardrails.GuardrailPredictionValidationError):
+            guardrails._validated_points(output)
+
 
 class KGGuardrailApiTests(unittest.TestCase):
     def setUp(self):

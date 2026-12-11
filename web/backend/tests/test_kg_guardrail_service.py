@@ -144,8 +144,8 @@ class KGGuardrailServiceTests(unittest.TestCase):
     def test_prediction_lookup_is_bound_to_id_and_patient(self):
         response = Mock(ok=True)
         response.json.return_value = [self.row]
-        with patch.object(guardrails, "supabase_config", return_value=("https://example.test", "server-secret")), \\
-             patch.object(guardrails, "supabase_headers", return_value={"apikey": "server-secret"}), \\
+        with patch.object(guardrails, "supabase_config", return_value=("https://example.test", "server-secret")), \
+             patch.object(guardrails, "supabase_headers", return_value={"apikey": "server-secret"}), \
              patch.object(guardrails.requests, "get", return_value=response) as get:
             result = guardrails._fetch_saved_prediction(PATIENT_ID, PREDICTION_ID)
         self.assertEqual(PREDICTION_ID, result["id"])

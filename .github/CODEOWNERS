@@ -1,0 +1,49 @@
+# Repository Code Owners
+# The LAST matching pattern wins. Approval from ANY ONE listed owner satisfies a rule,
+# so each line names the domain owner plus active backups. No path may depend only on
+# members who are inactive in December (Boon and Jody start W5, Mon 4 Jan 2027).
+# Owners need write access to this repository, otherwise GitHub ignores them.
+# Team: @AA-49 (Andy, lead/integration) | @elijahtan05-eng (Elijah, KG) | @FZhen2450 (Fa Zhen, ML/XAI)
+#       @bjitheng (Boon, auth/admin/ops, W5+) | @jody-05 (Jody, replay data + UI, W5+)
+# Note: AA-4499 is the organization that owns this repo, not a person; never list it here.
+
+# Default
+*                                   @AA-49 @elijahtan05-eng
+
+# WP-1: Knowledge Graph and guardrail backend
+/knowledge_graph/                   @elijahtan05-eng @AA-49
+/web/backend/services/*kg*          @elijahtan05-eng @AA-49
+/web/backend/services/*knowledge*   @elijahtan05-eng @AA-49
+/scripts/check_cgmacros_supabase.py @elijahtan05-eng @AA-49
+
+# WP-3 / WP-4 and model lifecycle: GRU, XAI, training, evaluation
+/models/                            @FZhen2450 @AA-49
+/web/backend/services/gru_*         @FZhen2450 @AA-49
+/web/frontend/src/lib/*Shapley*     @FZhen2450 @AA-49
+/web/frontend/src/lib/*Lime*        @FZhen2450 @AA-49
+/web/frontend/src/lib/conditional*  @FZhen2450 @AA-49
+
+# WP-2: replay data (Jody from W5; Andy covers until then)
+/data/loaders/                      @jody-05 @AA-49 @elijahtan05-eng
+/docs/supabase_*.sql                @jody-05 @bjitheng @AA-49
+
+# WP-5: frontend UI (Elijah and Andy cover December)
+/web/frontend/src/components/       @jody-05 @bjitheng @AA-49 @elijahtan05-eng
+/web/frontend/tests/                @jody-05 @bjitheng @AA-49
+
+# WP-6: backend entrypoint, auth, deployment (Elijah and Andy cover December)
+/web/backend/app.py                 @bjitheng @elijahtan05-eng @AA-49
+/web/backend/auth.py                @bjitheng @AA-49
+/web/backend/tests/test_auth_roles.py         @bjitheng @AA-49
+/web/backend/tests/test_doctor_invitations.py @bjitheng @AA-49
+/web/frontend/src/components/admin/ @bjitheng @AA-49
+/deploy/                            @bjitheng @AA-49
+/render.yaml                        @bjitheng @AA-49
+/Dockerfile                         @bjitheng @AA-49
+
+# WP-0 / WP-7: governance, planning, evidence
+/.github/                           @AA-49 @elijahtan05-eng
+/CONTRIBUTING.md                    @AA-49 @elijahtan05-eng
+/docs/planning/                     @AA-49 @elijahtan05-eng @FZhen2450
+/docs/strategy/                     @AA-49 @FZhen2450
+/docs/evidence/                     @AA-49 @FZhen2450 @elijahtan05-eng

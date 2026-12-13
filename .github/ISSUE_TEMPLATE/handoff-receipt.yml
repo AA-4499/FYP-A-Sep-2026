@@ -1,0 +1,67 @@
+name: Handoff Receipt (Off-Repo Artifacts)
+description: Record verifiable provenance, checksums, and manifest details for datasets, weights, checkpoints, or benchmark outputs shared outside Git.
+title: "[Receipt] <WP-X>: <Artifact Name>"
+labels:
+  - handoff-receipt
+body:
+  - type: input
+    id: linked_wp_issue
+    attributes:
+      label: Linked WP Issue
+      description: Reference the Work Package issue and PR (if any) this artifact belongs to.
+      placeholder: "#12 (WP-3)"
+    validations:
+      required: true
+
+  - type: input
+    id: artifact_filename
+    attributes:
+      label: Artifact Filename & Storage Location
+      description: Exact filename/archive name and where it is stored (e.g., Supabase Storage / shared Drive / local release tag).
+      placeholder: "cgmacros_6h_eval_bundle_v1.tar.gz (Shared Drive / FYP-B / WP-3)"
+    validations:
+      required: true
+
+  - type: input
+    id: sha256_checksum
+    attributes:
+      label: SHA-256 Checksum
+      description: Full 64-character lowercase SHA-256 hex digest of the artifact file.
+      placeholder: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    validations:
+      required: true
+
+  - type: textarea
+    id: sample_class_counts_manifest
+    attributes:
+      label: Sample / Class Counts & Manifest Hash
+      description: Record dataset split counts, class distribution, and manifest JSON SHA-256 hash.
+      placeholder: |
+        - Total samples: ...
+        - Train / Val / Test split: ...
+        - Class / horizon counts: ...
+        - Manifest file & SHA-256: ...
+    validations:
+      required: true
+
+  - type: input
+    id: producing_commit_sha
+    attributes:
+      label: Producing Commit SHA
+      description: Exact Git commit SHA in AA-4499/FYP-A-Sep-2026 that generated this artifact.
+      placeholder: "f1500be..."
+    validations:
+      required: true
+
+  - type: textarea
+    id: runtime_environment
+    attributes:
+      label: Runtime Environment
+      description: OS, Python/Node versions, key library versions (PyTorch, NumPy, etc.), hardware/CUDA, and random seed.
+      placeholder: |
+        - OS: Windows 11 / Ubuntu 22.04
+        - Python: 3.11.x | PyTorch: 2.x | Node: 22.x
+        - Device: CPU / CUDA x.x
+        - Seed / Config: ...
+    validations:
+      required: true

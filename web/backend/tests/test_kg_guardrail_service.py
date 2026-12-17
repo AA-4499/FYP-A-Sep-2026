@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "web/backend"))
 import app as dashboard
 import auth as auth_module
 from services import kg_guardrail_service as guardrails
+from services import clinical_knowledge_graph_service as clinical_graph_service
 
 SECRET = "kg-guardrails-test-secret-at-least-32-characters"
 PATIENT_ID = "P-01"
@@ -24,7 +25,17 @@ PREDICTION_ID = "b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a"
 MODEL_SHA = "a" * 64
 
 
-def _edge(source, predicate, target, status="reviewed", refs=None, note="Reviewed evidence note."):
+def _edge(
+    source,
+    predicate,
+    target,
+    status="reviewed",
+    refs=None,
+    note="Reviewed evidence note.",
+    scope="Type 2 Diabetes",
+    evidence_type="literature",
+    schema_version="t2dm-medical-kg-v1",
+):
     return {
         "sourceName": source,
         "predicate": predicate,
@@ -32,7 +43,9 @@ def _edge(source, predicate, target, status="reviewed", refs=None, note="Reviewe
         "evidenceStatus": status,
         "sourceRefs": refs if refs is not None else ["[10]", "[20]"],
         "evidenceNote": note,
-        "scope": "Type 2 Diabetes",
+        "evidenceType": evidence_type,
+        "scope": scope,
+        "schemaVersion": schema_version,
     }
 
 
@@ -199,6 +212,80 @@ class KGGuardrailServiceTests(unittest.TestCase):
         ]
         self.graph["edges"][0]["scope"] = ""
         self.assertEqual([], self._evaluate()["alerts"])
+
+    def test_reviewed_edge_requires_exact_scope_and_explicit_provenance_metadata(self):
+        invalid_edges = [
+            _edge(
+                "Blood Glucose", "SUPPORTS_ASSESSMENT_OF", "Hypoglycemia",
+                scope="Type 2 Diabetes; Type 1 Diabetes",
+            ),
+            _edge(
+                "Blood Glucose", "SUPPORTS_ASSESSMENT_OF", "Hypoglycemia",
+                scope="Not Type 2 Diabetes",
+            ),
+            _edge(
+                "Blood Glucose", "SUPPORTS_ASSESSMENT_OF", "Hypoglycemia",
+                evidence_type="",
+            ),
+            _edge(
+                "Blood Glucose", "SUPPORTS_ASSESSMENT_OF", "Hypoglycemia",
+                evidence_type="expert_opinion",
+            ),
+            _edge(
+                "Blood Glucose", "SUPPORTS_ASSESSMENT_OF", "Hypoglycemia",
+                schema_version="",
+            ),
+            _edge(
+                "Blood Glucose", "SUPPORTS_ASSESSMENT_OF", "Hypoglycemia",
+                schema_version="legacy-v0",
+            ),
+        ]
+        for edge in invalid_edges:
+            with self.subTest(edge=edge):
+                self.graph["edges"] = [edge]
+                result = self._evaluate()
+                self.assertEqual([], result["alerts"])
+                self.assertTrue(result["evidence_gaps"])
+
+    def test_missing_aura_relationship_metadata_is_not_filled_with_defaults(self):
+        class FakeTransaction:
+            def run(self, query):
+                if "MATCH (n:MedicalConcept)" in query:
+                    return [{
+                        "name": "Blood Glucose",
+                        "category": "measurement",
+                        "description": "Blood glucose",
+                        "sourceRefs": [],
+                        "scope": "Type 2 Diabetes",
+                        "schemaVersion": "t2dm-medical-kg-v1",
+                    }]
+                return [{
+                    "sourceName": "Blood Glucose",
+                    "predicate": "SUPPORTS_ASSESSMENT_OF",
+                    "targetName": "Blood Glucose",
+                    "sourceRefs": ["[20]"],
+                    "evidenceNote": "A note",
+                    "evidenceStatus": "reviewed",
+                    "evidenceType": "",
+                    "scope": "Type 2 Diabetes",
+                    "schemaVersion": "",
+                }]
+
+        graph = clinical_graph_service._read_graph(FakeTransaction())
+        self.assertEqual("", graph["edges"][0]["evidenceType"])
+        self.assertEqual("", graph["edges"][0]["schemaVersion"])
+
+    def test_large_negative_shap_additivity_error_is_rejected(self):
+        self.row["output"]["shap_explanation"]["additivity_error_mg_dl"] = -1.1
+        result = self._evaluate()
+        self.assertTrue(any(
+            item["rule_id"] == "SHAP_NOT_AVAILABLE_OR_UNVERIFIED"
+            for item in result["notices"]
+        ))
+        self.assertFalse(any(
+            item["rule_id"] == "OBSERVATIONAL_SIGN_REVIEW"
+            for item in result["notices"]
+        ))
 
     def test_renal_context_and_bolus_returns_gap_not_dose_advice(self):
         self.patient["egfr"] = 44.0

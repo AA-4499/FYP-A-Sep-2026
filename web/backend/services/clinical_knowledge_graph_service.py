@@ -41,9 +41,9 @@ RETURN
     coalesce(r.sourceRefs, []) AS sourceRefs,
     coalesce(r.evidenceNote, '') AS evidenceNote,
     coalesce(r.evidenceStatus, 'candidate_for_review') AS evidenceStatus,
-    coalesce(r.evidenceType, 'literature') AS evidenceType,
+    coalesce(r.evidenceType, '') AS evidenceType,
     coalesce(r.scope, '') AS scope,
-    coalesce(r.schemaVersion, 't2dm-medical-kg-v1') AS schemaVersion
+    coalesce(r.schemaVersion, '') AS schemaVersion
 ORDER BY sourceName, predicate, targetName
 """
 
@@ -138,9 +138,9 @@ def _read_graph(tx) -> Dict[str, Any]:
             "sourceRefs": source_refs,
             "evidenceNote": str(record.get("evidenceNote") or ""),
             "evidenceStatus": evidence_status,
-            "evidenceType": str(record.get("evidenceType") or "literature"),
+            "evidenceType": str(record.get("evidenceType") or ""),
             "scope": str(record.get("scope") or ""),
-            "schemaVersion": str(record.get("schemaVersion") or "t2dm-medical-kg-v1"),
+            "schemaVersion": str(record.get("schemaVersion") or ""),
         })
 
     reviewed_count = sum(1 for edge in edges if edge["evidenceStatus"].casefold() == "reviewed")

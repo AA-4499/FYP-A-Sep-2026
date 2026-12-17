@@ -19,6 +19,7 @@
 | KG-G08 | Aura is unavailable or returns malformed data. | HTTP 503 / unavailable; no fallback to candidate evidence. |
 | KG-G09 | Aura contains extra Patient, Person, CGMReading or event nodes. | The clinical evidence reader and guardrail rules use only concept-to-concept edges; no patient/event node is persisted. |
 | KG-G10 | Repeated evaluation of one saved prediction. | No Aura writes, approvals, deletions or duplicate graph records. |
+| KG-G11 | An edge is marked `reviewed` but its `evidenceType` is missing/non-literature, its `schemaVersion` is missing/legacy, or its scope is mixed/ambiguous. | Exclude it; missing metadata must not be silently defaulted or treated as Type 2 Diabetes evidence. |
 
 ## B. Numerical forecast tests
 
@@ -35,6 +36,7 @@
 | WG-G08 | Saved prediction is baseline-only (`scenario_enabled=false`). | Reject as not a What-If scenario. |
 | WG-G09 | Saved forecast is missing SHAP. | Continue eligible non-SHAP rules; do not fabricate attributions. |
 | WG-G10 | SHAP method, prediction digest, predicted value or additivity metadata is inconsistent. | Do not use SHAP for model diagnostics; record a provenance limitation. |
+| WG-G17 | `additivity_error_mg_dl` is below -0.5 mg/dL. | Reject the SHAP explanation using the absolute error bound; do not use it for model diagnostics. |
 
 ## C. Patient-context and model-limitation tests
 

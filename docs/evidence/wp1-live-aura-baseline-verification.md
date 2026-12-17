@@ -88,7 +88,27 @@ The additional queries 11–15 are read-only checks prepared for this verificati
 - Do not mark all candidate relationships as reviewed.
 - If queries return patient identifiers, clinical readings or other health-related content, retain that output privately. Share summary counts and redacted findings only; never commit raw graph exports to GitHub or paste patient data into Jira.
 
-## 7. Remaining evidence needed to close Phase 0
+
+## 8. Deployment branch compatibility check
+
+The current GitHub branch comparison is:
+
+- `main`: `6250a2761759be70a019bbfe6712dcd32099c390` (4 Dec).
+- `TrainingModel`: `1bca361ed4eb307f8b91627ce901c93f963d212f` (28 Nov); the branch is 1 commit ahead and 26 commits behind `main`.
+- `KnowledgeGraph`: this verification branch, 21 commits ahead and 0 behind `main` at the time of this report.
+
+Source inspection confirms that `TrainingModel` contains the Aura graph service and Doctor-only graph endpoint. However, both `TrainingModel` and current `main` still default a missing relationship scope to `Type 2 Diabetes` in `clinical_knowledge_graph_service.py`. That can make an edge with no stored scope appear T2D-scoped in the API response.
+
+The current `KnowledgeGraph` branch removes that fallback and preserves missing scope as empty. The guardrail service also requires an explicit T2D scope before an edge is eligible for a rule.
+
+The Render dashboard's current deployment branch and deployed commit were not accessible during this check. A prior setup view had shown the KG API service on `TrainingModel`; treat that as a historical configuration clue only, not confirmation of today's deployment. Before accepting live graph results, verify the active Render branch/commit and plan to deploy the explicit-scope hardening through the team's normal review process.
+
+Relevant source comparisons:
+- [TrainingModel Aura graph service](https://github.com/AA-4499/FYP-A-Sep-2026/blob/TrainingModel/web/backend/services/clinical_knowledge_graph_service.py)
+- [main Aura graph service](https://github.com/AA-4499/FYP-A-Sep-2026/blob/main/web/backend/services/clinical_knowledge_graph_service.py)
+- [KnowledgeGraph Aura graph service](https://github.com/AA-4499/FYP-A-Sep-2026/blob/KnowledgeGraph/web/backend/services/clinical_knowledge_graph_service.py)
+
+## 9. Remaining evidence needed to close Phase 0
 
 The live baseline can be marked complete only after:
 

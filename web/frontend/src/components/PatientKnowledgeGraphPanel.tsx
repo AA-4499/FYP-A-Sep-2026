@@ -968,6 +968,11 @@ export function PatientKnowledgeGraphPanel({
     selectedNode.scenarioEnabled === true &&
     isUuid(selectedNode.predictionId);
 
+  const activeGuardrailResult =
+    selectedNode && guardrailResult?.prediction_id === selectedNode.predictionId ? guardrailResult : null;
+  const activeGuardrailError =
+    selectedNode && guardrailError?.predictionId === selectedNode.predictionId ? guardrailError : null;
+
   // Guardrail output is tied to one selected saved snapshot. Discard stale
   // results if the doctor switches patients, roles, or prediction nodes.
   useEffect(() => {
@@ -1564,48 +1569,48 @@ export function PatientKnowledgeGraphPanel({
                     </p>
                   )}
 
-                  {guardrailError?.predictionId === selectedNode.predictionId && (
+                  {activeGuardrailError && (
                     <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] leading-4 text-rose-800">
-                      {guardrailError.message}
+                      {activeGuardrailError.message}
                     </p>
                   )}
 
-                  {guardrailResult?.prediction_id === selectedNode.predictionId && (
+                  {activeGuardrailResult && (
                     <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-2.5" data-testid="whatif-guardrail-result">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="font-semibold text-slate-900">
-                          {guardrailResult.status === "evaluated"
+                          {activeGuardrailResult.status === "evaluated"
                             ? "Signal(s) require Doctor review"
-                            : guardrailResult.status === "insufficient_reviewed_evidence"
+                            : activeGuardrailResult.status === "insufficient_reviewed_evidence"
                             ? "Insufficient reviewed evidence"
-                            : guardrailResult.status === "no_applicable_signal"
+                            : activeGuardrailResult.status === "no_applicable_signal"
                             ? "No v1 signal was triggered"
-                            : `Evaluation: ${guardrailResult.status}`}
+                            : `Evaluation: ${activeGuardrailResult.status}`}
                         </span>
                         <span className="text-[10px] text-slate-500">
-                          {formatIsoTimestamp(guardrailResult.evaluated_at)}
+                          {formatIsoTimestamp(activeGuardrailResult.evaluated_at)}
                         </span>
                       </div>
 
                       <dl className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-600 sm:grid-cols-3">
                         <div>
                           <dt>Reviewed edges</dt>
-                          <dd className="font-semibold text-slate-900">{guardrailResult.evidence_summary.reviewed_edges}</dd>
+                          <dd className="font-semibold text-slate-900">{activeGuardrailResult.evidence_summary.reviewed_edges}</dd>
                         </div>
                         <div>
                           <dt>Candidate edges excluded</dt>
-                          <dd className="font-semibold text-slate-900">{guardrailResult.evidence_summary.candidate_edges_excluded}</dd>
+                          <dd className="font-semibold text-slate-900">{activeGuardrailResult.evidence_summary.candidate_edges_excluded}</dd>
                         </div>
                         <div>
                           <dt>Relationships used</dt>
-                          <dd className="font-semibold text-slate-900">{guardrailResult.evidence_summary.relationships_used}</dd>
+                          <dd className="font-semibold text-slate-900">{activeGuardrailResult.evidence_summary.relationships_used}</dd>
                         </div>
                       </dl>
 
-                      {guardrailResult.alerts.length > 0 && (
+                      {activeGuardrailResult.alerts.length > 0 && (
                         <div className="space-y-1.5">
                           <p className="text-[11px] font-bold text-slate-800">Review-required signals</p>
-                          {guardrailResult.alerts.map((alert) => (
+                          {activeGuardrailResult.alerts.map((alert) => (
                             <div key={alert.rule_id} className="rounded-lg border border-amber-200 bg-amber-50/70 p-2">
                               <p className="text-[11px] font-semibold text-amber-950">{alert.title}</p>
                               <p className="mt-0.5 text-[11px] leading-4 text-amber-900">{alert.message}</p>
@@ -1622,10 +1627,10 @@ export function PatientKnowledgeGraphPanel({
                         </div>
                       )}
 
-                      {guardrailResult.evidence_gaps.length > 0 && (
+                      {activeGuardrailResult.evidence_gaps.length > 0 && (
                         <div className="space-y-1">
                           <p className="text-[11px] font-bold text-slate-800">Evidence gaps</p>
-                          {guardrailResult.evidence_gaps.map((gap) => (
+                          {activeGuardrailResult.evidence_gaps.map((gap) => (
                             <p key={gap.rule_id} className="text-[11px] leading-4 text-slate-600">
                               <span className="font-semibold">{gap.rule_id}:</span> {gap.reason}
                             </p>
@@ -1633,10 +1638,10 @@ export function PatientKnowledgeGraphPanel({
                         </div>
                       )}
 
-                      {guardrailResult.notices.length > 0 && (
+                      {activeGuardrailResult.notices.length > 0 && (
                         <div className="space-y-1">
                           <p className="text-[11px] font-bold text-slate-800">Model and coverage notices</p>
-                          {guardrailResult.notices.map((notice) => (
+                          {activeGuardrailResult.notices.map((notice) => (
                             <p key={notice.rule_id} className="text-[11px] leading-4 text-slate-600">
                               <span className="font-semibold">{notice.type}:</span> {notice.message}
                             </p>
@@ -1647,7 +1652,7 @@ export function PatientKnowledgeGraphPanel({
                       <div className="rounded-lg bg-slate-50 px-2.5 py-2 text-[10px] leading-4 text-slate-600">
                         <p className="font-semibold text-slate-800">Interpretation limits</p>
                         <ul className="mt-1 list-disc space-y-0.5 pl-4">
-                          {guardrailResult.limitations.map((limitation) => (
+                          {activeGuardrailResult.limitations.map((limitation) => (
                             <li key={limitation}>{limitation}</li>
                           ))}
                         </ul>

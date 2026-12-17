@@ -70,9 +70,9 @@ Before rule evaluation:
 4. Verify the row's `patient_id`, `output.patient_id`, `model_sha256` and `output.model_sha256` are consistent.
 5. Require a supported `gru` prediction and a genuinely changed What-If scenario (`scenario_enabled = true`).
 6. Validate baseline/scenario point arrays, exact timestamp alignment, timezone-aware and strictly increasing timestamps, finite numeric glucose values and positive units. Derive forecast horizons from the saved timestamps; if an explicit `horizons_minutes` array exists, require it to match those timestamps exactly.
-7. Validate optional SHAP provenance and shape before using it for a model-diagnostic notice.
+7. Validate optional SHAP provenance and shape before using it for a model-diagnostic notice. The absolute additivity error must be no greater than 0.5 mg/dL; large positive and negative errors are both invalid.
 8. Load the authoritative patient summary and read-only Aura graph.
-9. Use only relationships with `evidenceStatus = reviewed`, non-empty evidence notes, a Type 2 Diabetes scope and source IDs that resolve against the checked-in bibliography. Everything else is excluded from clinical reasoning.
+9. Use only relationships with `evidenceStatus = reviewed`, `evidenceType = literature`, the exact `scope = Type 2 Diabetes`, `schemaVersion = t2dm-medical-kg-v1`, a non-empty evidence note and source IDs that all resolve against the checked-in bibliography. Missing metadata is never filled with an optimistic default. Everything else is excluded from clinical reasoning.
 
 If patient data, the prediction, bibliography or Aura is unavailable, fail closed. Do not fall back to a candidate edge or infer a missing value.
 
@@ -106,9 +106,11 @@ Thresholds are configuration/rule data outside the KG. They must record units, s
 
 A relationship can be used only when:
 - `evidenceStatus` is exactly `reviewed`;
+- `evidenceType` is exactly `literature`;
+- `scope` is exactly `Type 2 Diabetes` (not a mixed-population or substring match);
+- `schemaVersion` is exactly `t2dm-medical-kg-v1`;
 - `evidenceNote` is present;
-- `scope` covers Type 2 Diabetes;
-- `sourceRefs` is non-empty and all IDs resolve in `references.json`;
+- `sourceRefs` is non-empty and every ID resolves in `references.json` with `v1_usage = used`;
 - the predicate and direction exactly match the rule.
 
 Do not treat `candidate_for_review`, missing status, rejected, draft or unknown states as reviewed. Record exclusions in the response summary, but never use them to trigger clinical alerts.

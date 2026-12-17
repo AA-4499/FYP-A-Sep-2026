@@ -26,7 +26,7 @@ The current simulator defaults to browser inference. When the user saves a run, 
 
 Therefore v1 accepts only a saved prediction identifier and retrieves the snapshot server-side. It does **not** trust a browser-supplied glucose value, forecast curve, SHAP vector or patient ID.
 
-A later UI integration may save a scenario snapshot automatically after What-If execution. Until then, the user must save the run before requesting guardrail evaluation.
+**Current Doctor UI integration (KnowledgeGraph branch):** the Doctor-side Patient Evidence & KG panel exposes guardrail evaluation from a selected saved prediction node in the recent prediction-history graph. The action is enabled only when the stored row has an explicit `engine = "gru"`, a valid UUID identifier and `output.scenario_enabled = true`. The request sends only `contract_version` and `prediction_id`; the backend continues to enforce Doctor authentication, doctor-patient assignment and the saved row's patient binding. Missing engine metadata is preserved as missing rather than defaulted to GRU. Results show review-required signals, evidence gaps, model notices and limitations. The UI does not create a snapshot or evaluate an unsaved simulator draft.
 
 ## 3. Endpoint and authentication
 
@@ -178,6 +178,7 @@ Do not treat `candidate_for_review`, missing status, rejected, draft or unknown 
 ## 10. Non-goals and follow-up
 
 - v1 does not persist guardrail results or mutate Aura.
+- The current Doctor UI evaluates an existing saved prediction-history node; it does not save a snapshot or submit an unsaved What-If draft. Automatic snapshot creation remains a separate follow-up.
 - v1 does not automatically generate or publish recommendations.
 - A separate recommendation workflow can consume the saved forecast, guardrail output, patient context and evidence citations, then require Doctor review.
 - Before any edge is promoted, complete its clinical source review and the source-use/permission check recorded in `EVIDENCE_REVIEW_NOTES.md`.

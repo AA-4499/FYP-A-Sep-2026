@@ -13,6 +13,14 @@ This distinction is important: the code, UI and read-only queries exist, but sou
 
 No Aura writes, status changes, cleanup, migrations, reseeding or approvals were performed.
 
+## 1A. Neo4j ownership clarification
+
+On 17 December 2026, Elijah confirmed that he personally manages and operates the project's Neo4j Aura instance. Other group members have access, but have not carried out the Neo4j work. Future operational verification and graph-state questions should therefore be coordinated directly with the owner rather than delegated to another teammate.
+
+The owner also identified the checked-in `knowledge_graph/clinical_t2dm_kg_pack_reconciled_clean/knowledge_graph/clinical_t2dm/` directory as the repository reference for the Neo4j work completed so far. Its catalogues, evidence notes, Cypher audit/verification queries, migration scripts and AI handoff describe the intended graph model and operations. The repository package is a source artefact; it does not by itself prove the current contents of the hosted Aura database.
+
+This clarification corrects ownership attribution only. It does not replace a current, owner-run read-only audit or change the historical 23 October audit counts.
+
 ## 2. Existing integration confirmed from source
 
 The following path is present on `KnowledgeGraph`:

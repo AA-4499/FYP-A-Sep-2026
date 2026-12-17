@@ -285,7 +285,11 @@ def _reviewed_relationship(
         if str(edge.get("targetName") or "").strip().casefold() != target_name.casefold():
             continue
         scope = str(edge.get("scope") or "").strip().casefold()
-        if "type 2 diabetes" not in scope:
+        if scope != "type 2 diabetes":
+            continue
+        if str(edge.get("evidenceType") or "").strip().casefold() != "literature":
+            continue
+        if str(edge.get("schemaVersion") or "").strip() != "t2dm-medical-kg-v1":
             continue
         evidence_note = str(edge.get("evidenceNote") or "").strip()
         source_refs = _normalise_refs(edge.get("sourceRefs"))
@@ -345,7 +349,7 @@ def _validated_shap(
         return None
     predicted = _finite_number(raw.get("predicted_value_mg_dl"))
     additivity = _finite_number(raw.get("additivity_error_mg_dl"))
-    if predicted is None or additivity is None or additivity > 0.5:
+    if predicted is None or additivity is None or abs(additivity) > 0.5:
         return None
     horizon = _finite_number(raw.get("target_horizon_min"))
     if horizon is None or not horizons or int(round(horizon)) != int(horizons[-1]):

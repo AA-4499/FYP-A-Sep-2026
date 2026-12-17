@@ -38,7 +38,7 @@ The canonical node and relationship catalogues are `concept_catalog.json` and `r
 
 ## Before using migration scripts
 
-1. Run **every query** under `cypher/audit/` separately. Neo4j Browser tabs may reject multiple statements in one query editor; every file here contains one query.
+1. Run **every query** under `cypher/audit/` separately. Neo4j Browser tabs may reject multiple statements in one query editor; each audit file contains exactly one query. Run `06_type1_nodes_and_links.cypher` only in the private Aura console because its output can contain patient or other health-related properties; never commit or share that output.
 2. Inspect the concept/relationship results and check duplicates. If `05_duplicate_concept_names.cypher` returns any rows, **stop**. Do not run the cleanup until duplicate handling is decided.
 3. Export/backup the current Aura graph privately before proceeding. The graph currently contains patient/event nodes from historical commands, so exports may contain health-related data. Do not commit an export, `.env`, Aura password, or patient data into GitHub. Use the Aura Console's supported backup/export option for your database tier and also export audit query results locally if needed.
 4. Compare audit results with the target list and ensure any historical data needed elsewhere is backed up. The migration intentionally removes all non-`MedicalConcept` nodes and all pre-existing relationships, then prunes concepts outside the reviewed target allowlist. That is a **destructive full re-seed of this database**, not a cosmetic filter.

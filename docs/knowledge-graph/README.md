@@ -4,7 +4,7 @@
 **Working branch:** `KnowledgeGraph`  
 **Jira tracker:** [SCRUM-75 — Implement Doctor Knowledge Graph Enhancements](https://health-management-platform.atlassian.net/browse/SCRUM-75)  
 **Last maintained:** 17 December 2026
-**Last checked branch comparison:** `KnowledgeGraph` is 38 commits ahead and 0 behind `main` (main head `6250a2761759be70a019bbfe6712dcd32099c390`). PR #12 and PR #13 remain open; neither is modified by this work.
+**Branch and review status:** use the [KnowledgeGraph branch comparison](https://github.com/AA-4499/FYP-A-Sep-2026/compare/main...KnowledgeGraph) and [SCRUM-75](https://health-management-platform.atlassian.net/browse/SCRUM-75) for the latest ahead/behind count and work record. PR #12 and PR #13 are separate open workstreams and were not modified by this work. Re-check branch status before proposing a merge.
 
 This is the entry point for the clinical Knowledge Graph implementation, architecture decisions, review evidence, API contract, test evidence and Doctor-side integration. Start here before changing the KG service, the ontology package or the Doctor UI.
 

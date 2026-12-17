@@ -4,6 +4,7 @@
 **Working branch:** `KnowledgeGraph`  
 **Jira tracker:** [SCRUM-75 — Implement Doctor Knowledge Graph Enhancements](https://health-management-platform.atlassian.net/browse/SCRUM-75)  
 **Last maintained:** 17 December 2026
+**Last checked branch comparison:** `KnowledgeGraph` is 38 commits ahead and 0 behind `main` (main head `6250a2761759be70a019bbfe6712dcd32099c390`). PR #12 and PR #13 remain open; neither is modified by this work.
 
 This is the entry point for the clinical Knowledge Graph implementation, architecture decisions, review evidence, API contract, test evidence and Doctor-side integration. Start here before changing the KG service, the ontology package or the Doctor UI.
 
@@ -92,12 +93,14 @@ Only relationships with exact reviewed status, literature evidence type, Type 2 
 
 ## Verification record
 
-The following run is the last completed full CI verification before the extra action was added to the prediction detail dialog:
+The latest completed checks cover both the prediction-detail-dialog action and the group-facing documentation updates:
 
-- [GitHub CI run #212](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50063712430): passed — 205 backend tests, frontend TypeScript check, frontend unit tests and frontend production build.
-- [Vercel Preview run #118](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50063712654): passed — Preview only, not a production deployment.
+- [GitHub CI run #213](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50064908578): passed after the prediction-detail-dialog action was added — 205 backend tests passed; frontend TypeScript check passed; 306 frontend unit tests passed; frontend production build passed.
+- [Vercel Preview run #119](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50064908581): passed for the UI integration — Preview only, not a production deployment.
+- [GitHub CI run #215](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50065032576): passed on the documentation/README revision — 205 backend tests passed; frontend TypeScript check passed; 306 frontend unit tests passed; frontend production build passed.
+- [Vercel Preview run #121](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50065032646): passed on the documentation/README revision — Preview only, not a production deployment.
 
-The prediction-detail-dialog action is an additional UI change made after that run. Its verification must be checked in the latest GitHub Actions run before treating this page as fully verified for the current branch head. The frontend build also reported an existing large-chunk warning (main JavaScript chunk about 1.77 MB before gzip).
+The frontend build reports an existing large-chunk warning (main JavaScript chunk approximately 1.77 MB before gzip); it did not fail the build. CI and Preview success do not verify the shared Render API or live Aura graph.
 
 ## Change history and collaboration
 

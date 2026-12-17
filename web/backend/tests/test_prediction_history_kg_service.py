@@ -236,6 +236,24 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
         shap_nodes = [d for d in nodes_by_id.values() if d["kind"] == "ShapFeature"]
         self.assertTrue(all(d["isLegacyAblation"] for d in shap_nodes))
 
+    def test_missing_engine_metadata_is_not_defaulted_to_gru(self):
+        row = _shap_row(1)
+        row.pop("engine")
+        res = history_kg.build_prediction_history_shap_elements("record-a", rows=[row])
+        pred_node = {n["data"]["id"]: n["data"] for n in res["nodes"]}["predict_result_1"]
+
+        self.assertNotIn("engine", pred_node)
+        self.assertIn("Saved forecast:", pred_node["description"])
+        self.assertNotIn("Saved GRU forecast:", pred_node["description"])
+
+    def test_non_gru_engine_is_preserved_for_doctor_ui_eligibility(self):
+        row = _shap_row(1)
+        row["engine"] = "physiology"
+        res = history_kg.build_prediction_history_shap_elements("record-a", rows=[row])
+        pred_node = {n["data"]["id"]: n["data"] for n in res["nodes"]}["predict_result_1"]
+
+        self.assertEqual("physiology", pred_node["engine"])
+
     def test_pre_shap_prediction_passes_telemetry_without_fabricating_shap(self):
         pre_shap_row = {
             "id": "pre-shap-uuid-1",

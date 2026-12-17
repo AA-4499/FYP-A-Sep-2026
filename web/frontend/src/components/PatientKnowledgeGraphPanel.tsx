@@ -131,6 +131,50 @@ export interface PatientAnalysisResponse {
   recommendationDraft?: RecommendationDraftFromEvidence;
 }
 
+export interface WhatIfGuardrailAlert {
+  rule_id: string;
+  severity?: string;
+  title: string;
+  message: string;
+  trigger?: {
+    horizon_minutes?: number;
+    predicted_glucose_mg_dl?: number;
+    threshold_mg_dl?: number;
+  };
+  source_refs?: string[];
+}
+
+export interface WhatIfGuardrailResult {
+  contract_version: string;
+  status: string;
+  prediction_id: string;
+  evaluated_at: string;
+  model: {
+    engine: string;
+    model_family: string;
+    model_sha256: string;
+    delivery: string;
+  };
+  scenario: {
+    scenario_enabled: boolean;
+    event_kinds: string[];
+    event_count: number;
+    minimum_sampled_glucose_mg_dl: number;
+    maximum_sampled_glucose_mg_dl: number;
+  };
+  evidence_summary: {
+    total_edges_read: number;
+    reviewed_edges: number;
+    candidate_edges_excluded: number;
+    other_unreviewed_edges_excluded: number;
+    relationships_used: number;
+  };
+  alerts: WhatIfGuardrailAlert[];
+  evidence_gaps: Array<{ rule_id: string; reason: string }>;
+  notices: Array<{ rule_id: string; type: string; message: string }>;
+  limitations: string[];
+}
+
 interface PatientKnowledgeGraphPanelProps {
   patient: Patient | null;
   patientId?: string;
@@ -153,6 +197,10 @@ function optionalNumber(value: unknown): number | undefined {
 
 function optionalString(value: unknown): string | undefined {
   return typeof value === "string" && value.trim() !== "" ? value : undefined;
+}
+
+function isUuid(value: string | undefined): value is string {
+  return Boolean(value && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value));
 }
 
 function formatIsoTimestamp(value: string | undefined): string {
@@ -823,6 +871,9 @@ export function PatientKnowledgeGraphPanel({
   const [analysis, setAnalysis] = useState<PatientAnalysisResponse | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [analysisError, setAnalysisError] = useState("");
+  const [guardrailResult, setGuardrailResult] = useState<WhatIfGuardrailResult | null>(null);
+  const [guardrailLoading, setGuardrailLoading] = useState(false);
+  const [guardrailError, setGuardrailError] = useState<{ predictionId: string; message: string } | null>(null);
   const [selectedCategory, setSelectedCategory] = useState<string>("all");
   const [selectedNodeId, setSelectedNodeId] = useState<string>("");
   const [popoutNodeId, setPopoutNodeId] = useState<string>("");
@@ -831,6 +882,7 @@ export function PatientKnowledgeGraphPanel({
   const cyContainerRef = useRef<HTMLDivElement | null>(null);
   const cyRef = useRef<Core | null>(null);
   const prevPatientContextRef = useRef<string>("");
+  const guardrailRequestRef = useRef(0);
 
   useEffect(() => {
     const contextKey = `${effectivePatientId}::${patient?.id ?? ""}::${viewerRole}`;
@@ -908,6 +960,22 @@ export function PatientKnowledgeGraphPanel({
       unifiedGraph.nodes[0],
     [unifiedGraph.nodes, filteredNodes, selectedNodeId],
   );
+
+  const canEvaluateSelectedPrediction =
+    viewerRole !== "patient" &&
+    selectedNode?.category === "prediction" &&
+    selectedNode.engine?.toLowerCase() === "gru" &&
+    selectedNode.scenarioEnabled === true &&
+    isUuid(selectedNode.predictionId);
+
+  // Guardrail output is tied to one selected saved snapshot. Discard stale
+  // results if the doctor switches patients, roles, or prediction nodes.
+  useEffect(() => {
+    guardrailRequestRef.current += 1;
+    setGuardrailResult(null);
+    setGuardrailError(null);
+    setGuardrailLoading(false);
+  }, [effectivePatientId, selectedNode?.id, viewerRole]);
 
   const nodeLabelById = useMemo(
     () => new Map(unifiedGraph.nodes.map((n) => [n.id, n.label])),
@@ -1175,6 +1243,40 @@ export function PatientKnowledgeGraphPanel({
     return () => clearTimeout(timer);
   }, [isExtended]);
 
+  const handleEvaluateWhatIfGuardrails = async () => {
+    if (!effectivePatientId || !canEvaluateSelectedPrediction || !selectedNode?.predictionId || guardrailLoading) {
+      return;
+    }
+
+    const predictionId = selectedNode.predictionId;
+    const requestId = ++guardrailRequestRef.current;
+    setGuardrailLoading(true);
+    setGuardrailError(null);
+    setGuardrailResult(null);
+
+    try {
+      const result = await fetchDoctorKgEndpoint<WhatIfGuardrailResult>(
+        `/api/doctor/patients/${encodeURIComponent(effectivePatientId)}/whatif-guardrails`,
+        "POST",
+        { contract_version: "1.0", prediction_id: predictionId },
+      );
+      if (requestId === guardrailRequestRef.current) {
+        setGuardrailResult(result);
+      }
+    } catch (err: unknown) {
+      if (requestId === guardrailRequestRef.current) {
+        setGuardrailError({
+          predictionId,
+          message: err instanceof Error ? err.message : "Could not evaluate What-If guardrails.",
+        });
+      }
+    } finally {
+      if (requestId === guardrailRequestRef.current) {
+        setGuardrailLoading(false);
+      }
+    }
+  };
+
   const handleRunAnalysis = async () => {
     if (!effectivePatientId || analysisLoading) return;
     setAnalysisLoading(true);
@@ -1429,6 +1531,133 @@ export function PatientKnowledgeGraphPanel({
                 <p className="rounded-lg bg-white/80 px-2.5 py-1.5 text-[11px] leading-4 text-slate-600 border border-slate-200/70 whitespace-pre-line">
                   {selectedNode.eventSummary}
                 </p>
+              )}
+
+              {viewerRole !== "patient" && (
+                <section className="space-y-2.5 border-t border-slate-200/70 pt-2.5" data-testid="whatif-guardrail-panel">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="font-bold text-slate-900">KG What-If guardrails</p>
+                      <p className="mt-0.5 text-[11px] leading-4 text-slate-600">
+                        Checks this saved scenario against reviewed Type 2 Diabetes evidence. The forecast remains a model estimate.
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      disabled={!canEvaluateSelectedPrediction || guardrailLoading}
+                      onClick={() => void handleEvaluateWhatIfGuardrails()}
+                      className="inline-flex shrink-0 items-center gap-1 rounded-lg border border-indigo-200 bg-white px-2.5 py-1.5 text-[11px] font-semibold text-indigo-800 hover:bg-indigo-50 disabled:cursor-not-allowed disabled:opacity-50"
+                      data-testid="evaluate-whatif-guardrails"
+                    >
+                      <ShieldCheck className={`h-3.5 w-3.5 ${guardrailLoading ? "animate-pulse" : ""}`} />
+                      {guardrailLoading
+                        ? "Evaluating…"
+                        : guardrailResult?.prediction_id === selectedNode.predictionId
+                        ? "Re-evaluate"
+                        : "Evaluate"}
+                    </button>
+                  </div>
+
+                  {!canEvaluateSelectedPrediction && (
+                    <p className="rounded-lg bg-slate-100 px-2.5 py-2 text-[11px] leading-4 text-slate-600">
+                      This action is available for saved GRU predictions with an applied What-If scenario. Save a What-If run first, then select its prediction node.
+                    </p>
+                  )}
+
+                  {guardrailError?.predictionId === selectedNode.predictionId && (
+                    <p role="alert" className="rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-2 text-[11px] leading-4 text-rose-800">
+                      {guardrailError.message}
+                    </p>
+                  )}
+
+                  {guardrailResult?.prediction_id === selectedNode.predictionId && (
+                    <div className="space-y-2.5 rounded-xl border border-slate-200 bg-white p-2.5" data-testid="whatif-guardrail-result">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <span className="font-semibold text-slate-900">
+                          {guardrailResult.status === "evaluated"
+                            ? "Signal(s) require Doctor review"
+                            : guardrailResult.status === "insufficient_reviewed_evidence"
+                            ? "Insufficient reviewed evidence"
+                            : guardrailResult.status === "no_applicable_signal"
+                            ? "No v1 signal was triggered"
+                            : `Evaluation: ${guardrailResult.status}`}
+                        </span>
+                        <span className="text-[10px] text-slate-500">
+                          {formatIsoTimestamp(guardrailResult.evaluated_at)}
+                        </span>
+                      </div>
+
+                      <dl className="grid grid-cols-2 gap-1.5 text-[10px] text-slate-600 sm:grid-cols-3">
+                        <div>
+                          <dt>Reviewed edges</dt>
+                          <dd className="font-semibold text-slate-900">{guardrailResult.evidence_summary.reviewed_edges}</dd>
+                        </div>
+                        <div>
+                          <dt>Candidate edges excluded</dt>
+                          <dd className="font-semibold text-slate-900">{guardrailResult.evidence_summary.candidate_edges_excluded}</dd>
+                        </div>
+                        <div>
+                          <dt>Relationships used</dt>
+                          <dd className="font-semibold text-slate-900">{guardrailResult.evidence_summary.relationships_used}</dd>
+                        </div>
+                      </dl>
+
+                      {guardrailResult.alerts.length > 0 && (
+                        <div className="space-y-1.5">
+                          <p className="text-[11px] font-bold text-slate-800">Review-required signals</p>
+                          {guardrailResult.alerts.map((alert) => (
+                            <div key={alert.rule_id} className="rounded-lg border border-amber-200 bg-amber-50/70 p-2">
+                              <p className="text-[11px] font-semibold text-amber-950">{alert.title}</p>
+                              <p className="mt-0.5 text-[11px] leading-4 text-amber-900">{alert.message}</p>
+                              {alert.trigger && (
+                                <p className="mt-1 text-[10px] text-amber-900">
+                                  +{alert.trigger.horizon_minutes} min · predicted {alert.trigger.predicted_glucose_mg_dl?.toFixed(1)} mg/dL · threshold {alert.trigger.threshold_mg_dl?.toFixed(0)} mg/dL
+                                </p>
+                              )}
+                              {!!alert.source_refs?.length && (
+                                <p className="mt-1 text-[10px] text-amber-900">Evidence references: {alert.source_refs.join(", ")}</p>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
+                      {guardrailResult.evidence_gaps.length > 0 && (
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-bold text-slate-800">Evidence gaps</p>
+                          {guardrailResult.evidence_gaps.map((gap) => (
+                            <p key={gap.rule_id} className="text-[11px] leading-4 text-slate-600">
+                              <span className="font-semibold">{gap.rule_id}:</span> {gap.reason}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+
+                      {guardrailResult.notices.length > 0 && (
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-bold text-slate-800">Model and coverage notices</p>
+                          {guardrailResult.notices.map((notice) => (
+                            <p key={notice.rule_id} className="text-[11px] leading-4 text-slate-600">
+                              <span className="font-semibold">{notice.type}:</span> {notice.message}
+                            </p>
+                          ))}
+                        </div>
+                      )}
+
+                      <div className="rounded-lg bg-slate-50 px-2.5 py-2 text-[10px] leading-4 text-slate-600">
+                        <p className="font-semibold text-slate-800">Interpretation limits</p>
+                        <ul className="mt-1 list-disc space-y-0.5 pl-4">
+                          {guardrailResult.limitations.map((limitation) => (
+                            <li key={limitation}>{limitation}</li>
+                          ))}
+                        </ul>
+                      </div>
+                      <p className="text-[10px] leading-4 text-slate-500">
+                        No alert does not establish that this scenario is safe. This evaluation is not a diagnosis or treatment instruction.
+                      </p>
+                    </div>
+                  )}
+                </section>
               )}
 
               {selectedNode.rankedFeatures && selectedNode.rankedFeatures.length > 0 ? (

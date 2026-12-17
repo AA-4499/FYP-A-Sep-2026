@@ -108,7 +108,60 @@ Relevant source comparisons:
 - [main Aura graph service](https://github.com/AA-4499/FYP-A-Sep-2026/blob/main/web/backend/services/clinical_knowledge_graph_service.py)
 - [KnowledgeGraph Aura graph service](https://github.com/AA-4499/FYP-A-Sep-2026/blob/KnowledgeGraph/web/backend/services/clinical_knowledge_graph_service.py)
 
-## 9. Remaining evidence needed to close Phase 0
+## 10. Render shared-workspace read-only inspection
+
+**Inspection date:** 17 December 2026  
+**Access mode:** Read-only. No service settings, environment variables, deploys, databases, or running instances were changed.
+
+The connected Render account exposed one team workspace, My Workspace. The resource inventory returned 10 services and no Render Postgres or Key Value instances. Only the FYP-related services were inspected in detail.
+
+### Dedicated KG API
+
+- Service: `diabetes-digital-twin-kg-api`
+- URL: `https://diabetes-digital-twin-kg-api.onrender.com`
+- Configured source branch: `main`
+- Auto deploy: enabled on commit
+- Latest deploy status: `live`
+- Deployed commit: `6250a2761759be70a019bbfe6712dcd32099c390` (4 Dec 2026)
+- Service region: Singapore; plan: free; one instance.
+
+This establishes that the dedicated KG API is configured to deploy from `main`, not `KnowledgeGraph`. The current branch's scope-fallback hardening is therefore not present in this deployed commit.
+
+### Other FYP-related services
+
+| Service | Configured branch | Latest observed state |
+|---|---|---|
+| `diabetes-digital-twin-api-ra6x` | `TrainingModel` | Live at `1bca361ed4eb307f8b91627ce901c93f963d212f` (28 Nov 2026) |
+| `FYP-A-Sep-2026` | `TrainingModel` | Active; latest deploy at the same 28 Nov commit |
+| `diabetes-digital-twin-frontend-ra6x` | `TrainingModel` | Active static site |
+| `diabetes-digital-twin-api` | `TrainingModel` | Suspended by a user |
+| `diabetes-digital-twin-frontend` | `TrainingModel` | Suspended by a user |
+| `FYP-A-Sep-2026-1` | `main` | Suspended by a user |
+
+Suspended services were not resumed or otherwise touched. The other non-FYP services in the shared workspace were not inspected.
+
+### Operational telemetry
+
+- The latest dedicated KG API deploy is marked `live`.
+- Error logs for the last seven days returned no entries.
+- Request logs returned no entries.
+- Metrics queries returned empty series.
+- The recent service-event query returned no events.
+
+These empty telemetry responses are inconclusive. They do not prove that the service has no traffic, that the application is fully healthy, or that Aura connectivity succeeds.
+
+The public web retrieval tool could not access the Render health URL. The Doctor graph endpoint is authenticated, so no unauthenticated graph payload was attempted. No direct Aura database query was executed.
+
+### Safety and next step
+
+- No environment-variable values or Neo4j credentials were requested or read.
+- No patient data or raw graph exports were retrieved.
+- No Render configuration, deploy, service state or database was changed.
+- Do not change the shared KG API branch or trigger a deployment as part of this audit. Any deployment of the `KnowledgeGraph` hardening must be reviewed and explicitly approved by the group leader through the normal PR process.
+
+Phase 0 now has confirmed Render service identity and configured source branches. **Live Aura graph contents and authenticated Aura connectivity remain unverified.**
+
+## 11. Remaining evidence needed to close Phase 0
 
 The live baseline can be marked complete only after:
 

@@ -1,0 +1,101 @@
+# WP1 — Live Neo4j Aura baseline verification
+
+**Date:** 17 December 2026  
+**Branch:** `KnowledgeGraph`  
+**Jira tracking:** [SCRUM-75 — Implement Doctor Knowledge Graph Enhancements](https://health-management-platform.atlassian.net/browse/SCRUM-75)  
+**Scope:** Phase 0 only — verify existing Aura integration and establish a safe live-graph baseline.
+
+## 1. Outcome
+
+**The Aura integration is present in the repository. The live Aura database has not yet been independently verified in this session.**
+
+This distinction is important: the code, UI and read-only queries exist, but source inspection and CI do not prove that the hosted backend can authenticate to the currently intended Aura instance or that the instance contains the expected graph.
+
+No Aura writes, status changes, cleanup, migrations, reseeding or approvals were performed.
+
+## 2. Existing integration confirmed from source
+
+The following path is present on `KnowledgeGraph`:
+
+1. The Doctor frontend's `ClinicalOntologyView.tsx` calls `GET /api/doctor/knowledge-graph`.
+2. The Flask API protects this route with Doctor authentication.
+3. `clinical_knowledge_graph_service.py` creates a Neo4j driver using backend environment variables, requires a password, verifies connectivity, and reads `:MedicalConcept` nodes and relationships with a read transaction.
+4. The service does not issue writes. The shared Aura graph is intended to hold reusable clinical concepts; selected patient-specific context is composed from Supabase separately.
+
+Key source files:
+
+- [Aura integration guide](https://github.com/AA-4499/FYP-A-Sep-2026/blob/KnowledgeGraph/docs/clinical-knowledge-graph-aura.md)
+- [Clinical graph service](https://github.com/AA-4499/FYP-A-Sep-2026/blob/KnowledgeGraph/web/backend/services/clinical_knowledge_graph_service.py)
+- [Doctor graph API route](https://github.com/AA-4499/FYP-A-Sep-2026/blob/KnowledgeGraph/web/backend/app.py)
+- [Clinical ontology frontend](https://github.com/AA-4499/FYP-A-Sep-2026/blob/KnowledgeGraph/web/frontend/src/components/ClinicalOntologyView.tsx)
+
+## 3. Historical and checked-in evidence
+
+The package's `AUDIT_RECONCILIATION.md` records a **read-only audit dated 23 October 2026** that reported 45 `:MedicalConcept` nodes and 42 concept-to-concept relationships. It also recorded additional patient/event/measurement labels and 11 existing-only versus 11 proposed-only relationship triples when compared with the proposed target catalogue.
+
+These are historical supplied results. They must **not** be presented as the current live Aura count until rerun against the currently configured instance.
+
+The checked-in candidate package contains 42 proposed relationships. Its README says the package has not been run against Aura. The 42 candidate rows are not proof of live graph contents.
+
+## 4. Runtime verification attempted
+
+The public application and Render backend endpoints could not be retrieved by the available web/runtime access in this session. The attempted checks were:
+
+- `GET https://diabetes-digital-twin-kg-api.onrender.com/api/health`
+- `GET https://diabetes-digital-twin-kg-api.onrender.com/api/doctor/knowledge-graph`
+- Open the public Vercel frontend.
+
+These requests failed at the network-access layer before an HTTP response could be inspected. Therefore there is no verified HTTP status, current deployment commit, Aura handshake result or authenticated graph payload from this attempt. This is a tooling/network access limitation, not evidence that the deployment is down.
+
+No credentials were requested or exposed. The Aura password must remain in Render's server-side environment, not Vercel or GitHub.
+
+## 5. Read-only baseline procedure
+
+The repository already contains the audit suite under:
+
+`knowledge_graph/clinical_t2dm_kg_pack_reconciled_clean/knowledge_graph/clinical_t2dm/cypher/audit/`
+
+Run each file separately against the intended Aura database, in this order:
+
+| File | What it checks |
+|---|---|
+| `00_server_version.cypher` | Neo4j/Aura server version |
+| `01_node_label_counts.cypher` | Existing node labels and counts |
+| `02_relationship_type_counts.cypher` | Existing relationship types and counts |
+| `03_medical_concept_inventory.cypher` | Clinical concept names and metadata |
+| `04_medical_relationship_inventory.cypher` | Clinical relationship direction and provenance |
+| `05_duplicate_concept_names.cypher` | Duplicate/missing concept names; expected zero rows |
+| `06_type1_nodes_and_links.cypher` | Type 1 markers and linked records; run privately because output may contain health-related data |
+| `07_nonconcept_node_inventory.cypher` | Counts of all nodes outside the intended concept-only schema |
+| `08_constraint_inventory.cypher` | Existing constraints |
+| `09_relationships_missing_sources.cypher` | Relationships missing source/evidence notes |
+| `10_guardrail_evidence_status_inventory.cypher` | Counts of clinical relationships by evidence status |
+| `11_guardrail_relationship_inventory.cypher` | Detailed clinical relationship review queue |
+| `12_reviewed_relationships_missing_metadata.cypher` | Any reviewed edge missing source IDs, evidence note or scope |
+| `13_duplicate_medical_relationships.cypher` | Duplicate source-predicate-target triples |
+| `14_medical_relationships_missing_scope.cypher` | Missing or non-T2D relationship scope |
+| `15_medical_relationships_missing_schema_version.cypher` | Missing relationship schema version |
+
+The additional queries 11–15 are read-only checks prepared for this verification. They do not mutate Aura.
+
+## 6. Interpretation and stop conditions
+
+- Confirm the Aura instance/database identity before interpreting any results.
+- Do not run migration, deletion, cleanup, seed or review-approval Cypher as part of this baseline step.
+- A non-zero duplicate concept-name result is a stop condition.
+- Any non-concept nodes must be classified before anyone proposes cleanup. The intended concept-only graph boundary does not authorize deleting existing records.
+- Any relationship missing evidence, scope or schema information stays excluded from automated clinical reasoning.
+- Do not mark all candidate relationships as reviewed.
+- If queries return patient identifiers, clinical readings or other health-related content, retain that output privately. Share summary counts and redacted findings only; never commit raw graph exports to GitHub or paste patient data into Jira.
+
+## 7. Remaining evidence needed to close Phase 0
+
+The live baseline can be marked complete only after:
+
+1. A maintainer verifies the active Render API deployment and its configured backend branch/commit.
+2. An authorised Doctor session confirms the existing API route responds.
+3. An authorised Aura user runs the read-only audit suite against the intended database.
+4. The team records the returned version, label counts, relationship counts, duplicate checks, constraint inventory and evidence-status summary.
+5. The result is compared with the 23 October audit and the checked-in candidate package.
+
+Until these checks are available, the correct status remains **source integration confirmed; live Aura verification pending**.

@@ -1994,6 +1994,51 @@ export function PatientKnowledgeGraphPanel({
                   </div>
                 )}
 
+                {viewerRole !== "patient" && (
+                  <section
+                    className="space-y-2 rounded-xl border border-indigo-100 bg-indigo-50/50 p-3"
+                    data-testid="whatif-guardrail-popout-action"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-indigo-950">KG What-If guardrails</p>
+                        <p className="mt-0.5 text-[11px] leading-4 text-indigo-900/80">
+                          Evaluate this saved scenario against reviewed clinical evidence.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        disabled={
+                          !canEvaluateSelectedPrediction ||
+                          selectedNode?.id !== popoutNode.id ||
+                          guardrailLoading
+                        }
+                        onClick={() => void handleEvaluateWhatIfGuardrails()}
+                        className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-indigo-700 px-2.5 py-1.5 text-[11px] font-semibold text-white hover:bg-indigo-800 disabled:cursor-not-allowed disabled:opacity-50"
+                        data-testid="evaluate-whatif-guardrails-popout"
+                      >
+                        <ShieldCheck className={`h-3.5 w-3.5 ${guardrailLoading ? "animate-pulse" : ""}`} />
+                        {guardrailLoading ? "Evaluating…" : "Evaluate"}
+                      </button>
+                    </div>
+                    {!canEvaluateSelectedPrediction && (
+                      <p className="text-[11px] leading-4 text-slate-600">
+                        Only saved GRU predictions with an applied What-If scenario can be evaluated.
+                      </p>
+                    )}
+                    {activeGuardrailError && (
+                      <p role="alert" className="text-[11px] leading-4 text-rose-800">
+                        {activeGuardrailError.message}
+                      </p>
+                    )}
+                    {activeGuardrailResult && (
+                      <p role="status" className="text-[11px] leading-4 text-indigo-950">
+                        Evaluation completed: <strong>{activeGuardrailResult.status}</strong>. Close this dialog to inspect alerts, evidence gaps and model limitations in the prediction inspector.
+                      </p>
+                    )}
+                  </section>
+                )}
+
                 {popoutNode.rankedFeatures && popoutNode.rankedFeatures.length > 0 ? (
                   <RankedShapFeatureList
                     features={popoutNode.rankedFeatures}

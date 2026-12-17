@@ -4,6 +4,9 @@
 **Project Supervision:** Ts. Dr. Vong Wan Tze  
 **Target Dataset:** ShanghaiT2DM Longitudinal Cohort (100+ Type 2 Diabetes Patients)
 
+### Knowledge Graph workstream
+For the current Neo4j clinical KG architecture, evidence review, What-If guardrail API, Doctor UI integration, verification record and team handover, start with the [Knowledge Graph implementation hub](docs/knowledge-graph/README.md). The chronological implementation and testing record is tracked in [Jira SCRUM-75](https://health-management-platform.atlassian.net/browse/SCRUM-75).
+
 ---
 
 ## 1. Executive Summary & Clinical Background

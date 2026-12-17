@@ -279,11 +279,14 @@ def build_prediction_history_shap_elements(
         iob_units = _finite_float(exposure.get("iob_units")) if isinstance(exposure, Mapping) else None
 
         slot_id = f"predict_result_{slot_idx}"
-        engine = str(row.get("engine") or "gru").strip() or "gru"
+        # Preserve missing engine metadata. The Doctor UI and guardrail API
+        # must not infer GRU eligibility from an absent database value.
+        engine = str(row.get("engine") or "").strip()
         event_summary = str(row.get("event_summary") or "").strip()
         mode_note = "Legacy ablation sensitivity" if is_legacy else "Exact Grouped SHAP"
+        engine_label = f"{engine.upper()} " if engine else ""
         description = (
-            f"Saved {engine.upper()} forecast: {pred_val:.1f} mg/dL at +{horizon_min} min "
+            f"Saved {engine_label}forecast: {pred_val:.1f} mg/dL at +{horizon_min} min "
             f"(baseline {base_val:.1f} mg/dL) · {mode_note}."
         )
 
@@ -300,11 +303,12 @@ def build_prediction_history_shap_elements(
             "predictedGlucoseMgDl": pred_val,
             "baseValueMgDl": base_val,
             "horizonMin": horizon_min,
-            "engine": engine,
             "eventSummary": event_summary,
             "isLegacyAblation": is_legacy,
             "rankedFeatures": ranked_features,
         }
+        if engine:
+            node_data["engine"] = engine
         if latest_glucose_mg_dl is not None:
             node_data["latestGlucoseMgDl"] = latest_glucose_mg_dl
         if baseline_end_mg_dl is not None:

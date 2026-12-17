@@ -964,7 +964,7 @@ export function PatientKnowledgeGraphPanel({
   const canEvaluateSelectedPrediction =
     viewerRole !== "patient" &&
     selectedNode?.category === "prediction" &&
-    selectedNode.engine?.toLowerCase() === "gru" &&
+    selectedNode.engine === "gru" &&
     selectedNode.scenarioEnabled === true &&
     isUuid(selectedNode.predictionId);
 

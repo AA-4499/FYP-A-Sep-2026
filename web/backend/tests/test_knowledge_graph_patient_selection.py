@@ -258,7 +258,23 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
                  "OPENAI_API_KEY": "test-api-key",
                  "OPENAI_MODEL": "gpt-test",
              }, clear=False):
-            result = analysis_service.analyze_patient_knowledge_graph(patient_graph)
+            result = analysis_service.analyze_patient_knowledge_graph(
+                patient_graph,
+                cgm_summary={
+                    "status": "adequate_coverage",
+                    "window_days": 14,
+                    "observation_count": 1180,
+                    "expected_observations": 1344,
+                    "coverage_pct": 87.8,
+                    "minimum_coverage_pct": 70.0,
+                    "window_start": "2026-12-05T12:00:00+00:00",
+                    "window_end": "2026-12-19T11:45:00+00:00",
+                    "latest_age_days": 0.0,
+                    "freshness": "recent",
+                    "signals": {"time_in_range_pct": 72.0},
+                    "limitations": [],
+                },
+            )
 
         draft = result["recommendationDraft"]
         self.assertEqual("openai", result["provider"])
@@ -272,8 +288,16 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertFalse(request_payload["store"])
         self.assertEqual("json_schema", request_payload["text"]["format"]["type"])
         self.assertTrue(request_payload["text"]["format"]["strict"])
-        self.assertNotIn("record-a", request_payload["input"][1]["content"][0]["text"])
-        self.assertNotIn("cgmReadings", request_payload["input"][1]["content"][0]["text"])
+        user_context = request_payload["input"][1]["content"][0]["text"]
+        self.assertNotIn("record-a", user_context)
+        self.assertNotIn("cgmReadings", user_context)
+        self.assertIn('"coveragePct":87.8', user_context)
+        self.assertIn('"freshness":"recent"', user_context)
+        self.assertNotIn("windowStart", user_context)
+        self.assertNotIn("windowEnd", user_context)
+        self.assertNotIn("observationCount", user_context)
+        self.assertNotIn("2026-12-19T11:45:00", user_context)
+        self.assertEqual("2026-12-19T11:45:00+00:00", result["recordedCgmWindow"]["windowEnd"])
 
     def test_openai_draft_is_rejected_when_it_invents_a_reference(self):
         patient_graph = {
@@ -385,6 +409,18 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
             "sourceRefs": ["[20]"],
         }
         self.assertIsNone(analysis_service._validated_ai_recommendation_draft(candidate, context))
+
+        safe_category_but_unsafe_text = {
+            "title": "Review the monitoring plan",
+            "patientMessage": "Please change your insulin dose after reviewing this pattern.",
+            "rationale": "This is an unapproved treatment instruction.",
+            "category": "Monitoring",
+            "priority": "For review",
+            "sourceRefs": ["[20]"],
+        }
+        self.assertIsNone(
+            analysis_service._validated_ai_recommendation_draft(safe_category_but_unsafe_text, context)
+        )
 
 
     def test_adequate_server_cgm_summary_overrides_legacy_patient_summary_tir(self):

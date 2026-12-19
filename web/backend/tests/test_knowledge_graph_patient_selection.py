@@ -19,6 +19,7 @@ import app as dashboard
 import auth as auth_module
 from services import knowledge_graph_analysis_service as analysis_service
 from services import patient_assignment_service as assignment_service
+from models.training.supabase_io import SupabaseStorageError
 
 SECRET = "knowledge-graph-test-secret-at-least-32-characters"
 
@@ -431,6 +432,78 @@ class DoctorKnowledgeGraphApiTests(unittest.TestCase):
             response = self.client.get("/api/doctor/patients/P-01/knowledge-graph", headers=self.headers())
         self.assertEqual(200, response.status_code)
         self.assertEqual(payload, response.json)
+
+    def test_analysis_rejects_client_supplied_clinical_signals_before_data_queries(self):
+        with patch.object(auth_module, "_decode_token", return_value={
+            "sub": "doctor-1", "app_metadata": {"role": "doctor"}
+        }), patch.object(dashboard, "get_doctor_assigned_patient_ids", return_value=["P-01"]), \
+             patch.object(dashboard, "get_patient_cgm_summary") as cgm_summary, \
+             patch.object(dashboard, "get_patient_knowledge_graph") as graph, \
+             patch.object(dashboard, "analyze_patient_knowledge_graph") as analyse:
+            response = self.client.post(
+                "/api/doctor/patients/P-01/knowledge-graph/analysis",
+                json={"signals": {"hba1c": 18.0, "timeInRangePct": 0}},
+                headers=self.headers(),
+            )
+
+        self.assertEqual(400, response.status_code)
+        self.assertIn("Client-supplied clinical signals are not accepted", response.json["error"])
+        cgm_summary.assert_not_called()
+        graph.assert_not_called()
+        analyse.assert_not_called()
+
+    def test_analysis_uses_server_cgm_summary_after_assignment_verification(self):
+        graph_payload = {
+            "patient_id": "P-01",
+            "elements": {"nodes": [], "edges": []},
+            "signals": {"hba1c": 8.2},
+        }
+        cgm_summary = {
+            "status": "adequate_coverage",
+            "coverage_pct": 75.0,
+            "signals": {"time_in_range_pct": 62.0, "time_below_range_pct": 2.0},
+        }
+        analysis = {"provider": "rules", "summary": "Server-derived patient context."}
+        with patch.object(auth_module, "_decode_token", return_value={
+            "sub": "doctor-1", "app_metadata": {"role": "doctor"}
+        }), patch.object(dashboard, "get_doctor_assigned_patient_ids", return_value=["P-01"]), \
+             patch.object(dashboard, "get_patient_cgm_summary", return_value=cgm_summary) as cgm, \
+             patch.object(dashboard, "get_patient_knowledge_graph", return_value=graph_payload) as graph, \
+             patch.object(dashboard, "analyze_patient_knowledge_graph", return_value=analysis) as analyse:
+            response = self.client.post(
+                "/api/doctor/patients/P-01/knowledge-graph/analysis",
+                json={"contract_version": "1.0"},
+                headers=self.headers(),
+            )
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual("P-01", response.json["patientId"])
+        cgm.assert_called_once_with("P-01")
+        graph.assert_called_once_with("P-01")
+        analyse.assert_called_once_with(graph_payload, cgm_summary=cgm_summary)
+
+    def test_analysis_cgm_store_outage_fails_closed_before_aura_query(self):
+        with patch.object(auth_module, "_decode_token", return_value={
+            "sub": "doctor-1", "app_metadata": {"role": "doctor"}
+        }), patch.object(dashboard, "get_doctor_assigned_patient_ids", return_value=["P-01"]), \
+             patch.object(
+                 dashboard,
+                 "get_patient_cgm_summary",
+                 side_effect=SupabaseStorageError("private Supabase detail"),
+             ) as cgm, \
+             patch.object(dashboard, "get_patient_knowledge_graph") as graph, \
+             patch.object(dashboard, "analyze_patient_knowledge_graph") as analyse:
+            response = self.client.post(
+                "/api/doctor/patients/P-01/knowledge-graph/analysis",
+                json={},
+                headers=self.headers(),
+            )
+
+        self.assertEqual(503, response.status_code)
+        self.assertNotIn("private Supabase detail", response.get_data(as_text=True))
+        cgm.assert_called_once_with("P-01")
+        graph.assert_not_called()
+        analyse.assert_not_called()
 
     def test_assigned_patient_list_requires_doctor_role(self):
         with patch.object(auth_module, "_decode_token", return_value={"sub": "patient-1", "app_metadata": {"role": "patient"}}), \

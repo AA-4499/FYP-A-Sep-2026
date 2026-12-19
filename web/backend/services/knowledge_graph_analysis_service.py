@@ -4,6 +4,7 @@ from __future__ import annotations
 import json
 import math
 import os
+import re
 from datetime import datetime, timezone
 from typing import Any, Dict, Iterable, List, Mapping, Optional
 
@@ -265,6 +266,12 @@ def _build_recommendation_draft(
     }
 
 
+_AI_DRAFT_PROHIBITED_TERMS = re.compile(
+    r"\\b(?:medication|medicines?|insulin|dosage|dose|prescrib(?:e|es|ed|ing|tion)|"
+    r"drug therapy|treatment|therapeutic)\\b",
+    re.IGNORECASE,
+)
+
 _AI_DRAFT_CATEGORIES = {
     "monitoring": "Monitoring",
     "nutrition": "Nutrition",
@@ -317,6 +324,10 @@ def _validated_ai_recommendation_draft(
     category_value = _AI_DRAFT_CATEGORIES.get(category.strip().casefold())
     priority_value = _AI_DRAFT_PRIORITIES.get(priority.strip().casefold())
     if not category_value or not priority_value:
+        return None
+    # Keep prohibited treatment or medication language out of patient-facing
+    # drafts even if the model follows the schema but ignores the prompt.
+    if _AI_DRAFT_PROHIBITED_TERMS.search(" ".join((title, patient_message, rationale))):
         return None
 
     if not isinstance(raw_refs, list) or not raw_refs or len(raw_refs) > 8:
@@ -753,8 +764,21 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "priority and sourceRefs. category must be Monitoring, Nutrition, Activity or Lifestyle; priority must be "
         "Routine or For review. Use cautious language and make no claim beyond the supplied graph."
     )
-    # This payload deliberately excludes patient ID, demographics, raw measurement series and unreviewed edges.
-    user_prompt = json.dumps(context, ensure_ascii=False, separators=(",", ":"))
+    # This payload deliberately excludes patient ID, demographics, raw measurement series,
+    # individual observation timestamps/counts and unreviewed edges. The Doctor UI
+    # receives the complete window metadata separately through the API response.
+    model_context = dict(context)
+    cgm_window = context.get("cgmWindow")
+    if isinstance(cgm_window, Mapping):
+        model_context["cgmWindow"] = {
+            key: cgm_window.get(key)
+            for key in (
+                "status", "windowDays", "coveragePct", "minimumCoveragePct",
+                "latestAgeDays", "freshness", "signals", "limitations",
+            )
+            if key in cgm_window
+        }
+    user_prompt = json.dumps(model_context, ensure_ascii=False, separators=(",", ":"))
     output_schema = {
         "type": "object",
         "additionalProperties": False,

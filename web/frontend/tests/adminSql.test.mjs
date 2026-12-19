@@ -83,13 +83,17 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
   await db.exec(dashboard);
   await db.exec(admin);
   await db.exec(admin);
+  // Simulate Supabase's default table grants before creating the recommendations
+  // table; the migration must explicitly revoke anonymous access afterwards.
+  await db.exec('alter default privileges in schema public grant all on tables to anon, authenticated');
   // Apply the exact recommendation table/policy section. The remainder of this
   // migration also provisions Supabase Storage and unrelated clinical RPCs.
   await db.exec(recommendationRls);
   await db.exec(sql('supabase_prediction_results'));
   await db.exec(sql('supabase_prediction_results'));
-  // Supabase's default public-schema grants are simulated explicitly in PGlite.
-  await db.exec('grant all on public.patient_recommendations to anon, authenticated');
+  // A broad legacy permissive policy must not bypass the restrictive guards.
+  await db.exec(`create policy legacy_open_recommendations on patient_recommendations
+    for all to authenticated using (true) with check (true)`);
 
   // Supabase default privileges grant the client roles access to public tables;
   // ACLs still gate execution because RLS policies decide which rows are visible.
@@ -413,6 +417,12 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
       return result.rows[0].id;
     });
 
+    await assert.rejects(
+      asAnon((tx) => tx.query('select id from patient_recommendations')),
+      /permission denied/,
+      'Anonymous clients must not have table privileges',
+    );
+
     const patientPending = await asAccount(2, (tx) =>
       tx.query('select id from patient_recommendations where id=$1', [pendingId]));
     assert.equal(patientPending.rows.length, 0, 'Patients cannot read pending recommendations');
@@ -473,6 +483,10 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     const patientCannotChangeReviewStatus = await asAccount(2, (tx) =>
       tx.query(`update patient_recommendations set status='rejected' where id=$1 returning id`, [pendingId]));
     assert.equal(patientCannotChangeReviewStatus.rows.length, 0, 'Patients cannot approve or reject recommendations');
+
+    const patientCannotDeleteApproved = await asAccount(2, (tx) =>
+      tx.query('delete from patient_recommendations where id=$1 returning id', [pendingId]));
+    assert.equal(patientCannotDeleteApproved.rows.length, 0, 'Patients cannot delete approved recommendations');
 
     const assignedDoctorCanCreateOwnDraft = await asAccount(10, async (tx) => {
       const result = await tx.query(

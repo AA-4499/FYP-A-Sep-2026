@@ -85,6 +85,14 @@ class ClinicalKnowledgeSourcesServiceTests(unittest.TestCase):
         self.assertEqual(len(matrix_triples), len(set(matrix_triples)), "Relationship triples must be unique")
         self.assertCountEqual(matrix_triples, catalog_triples, "Review matrix and seed catalogue must describe the same 42 relationships")
 
+        catalog_by_triple = {triple(row): row for row in catalog}
+        for row in matrix:
+            catalog_row = catalog_by_triple[triple(row)]
+            matrix_refs = sorted(part.strip() for part in row["sourceRefs"].split(";") if part.strip())
+            catalog_refs = sorted(catalog_row.get("sourceRefs") or [])
+            self.assertEqual(catalog_refs, matrix_refs, f"{triple(row)} source IDs must match the seed catalogue")
+            self.assertEqual(catalog_row.get("evidenceNote"), row["evidenceNote"], f"{triple(row)} evidence note must match the seed catalogue")
+
         attached_refs = set()
         for row in matrix:
             self.assertEqual("candidate_for_review", row["reviewStatus"])

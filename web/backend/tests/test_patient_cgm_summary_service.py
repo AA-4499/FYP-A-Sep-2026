@@ -39,6 +39,8 @@ def _rows(count: int, interval_minutes: int = 15):
 class PatientCgmSummaryTests(unittest.TestCase):
     def _mock_pages(self, rows):
         pages = [rows[index:index + 1000] for index in range(0, len(rows), 1000)] or [[]]
+        if rows and len(rows) % 1000 == 0:
+            pages.append([])
         responses = []
         for page in pages:
             response = Mock()

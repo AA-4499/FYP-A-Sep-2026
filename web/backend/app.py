@@ -566,8 +566,8 @@ def doctor_patient_knowledge_graph_analysis(patient_id: str):
         }), 400
     if set(payload) - {"contract_version"}:
         return jsonify({"error": "The analysis request contains unsupported fields."}), 400
-    if payload.get("contract_version") not in (None, "1.0"):
-        return jsonify({"error": "Unsupported analysis contract version."}), 400
+    if payload.get("contract_version") != "1.0":
+        return jsonify({"error": "contract_version must equal '1.0'."}), 400
     try:
         # Read authoritative CGM rows only after Doctor role and assignment checks.
         # The summary contains aggregate metrics, never raw sensor observations.

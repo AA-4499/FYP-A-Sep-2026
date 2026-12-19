@@ -14,11 +14,15 @@
 | Rows promoted to `reviewed` by this audit | 0 |
 | Distinct source-reference IDs attached to the 42 rows | 25 |
 | Attached reference IDs missing from `references.json` | 0 |
-| Bibliography entries marked `used` but not cited by these rows | 1 — `[14]` |
+| Duplicate source/relationship/target triples | 0 |
+| Bibliography entries marked `used` but not cited by these rows | 0 |
+| Bibliography entries catalogued but not mapped in v1 | 1 — `[14]` |
 
-All 25 reference IDs used in the matrix resolve in the checked-in bibliography. Reference `[14]` is marked `used` in `references.json`, but is not attached to any of the 42 relationship rows. Do not add it to an edge without checking that the source supports that exact claim.
+All 25 reference IDs used in the matrix resolve in the checked-in bibliography. Reference `[14]` is retained in the wider bibliography but is now correctly marked `catalogued_not_mapped_in_v1`; it is not attached to any of the 42 relationships. Its systematic review concerns population-level food-group associations with incident Type 2 diabetes, not an individualized diet recommendation. Do not add it to an edge without reviewing the exact claim and obtaining team approval.
 
-This is a first-pass semantic and provenance review. It is **not** a full-text review of all 29 bibliography entries, a clinical sign-off, or confirmation of current Aura contents.
+Reference `[21]` is an online WHO fact sheet and legitimately has no DOI. The live WHO page was updated 7 October 2026; the source registry now records the 2026 update and access date 19 December 2026. Its BMI material supports screening/classification, not direct body-fat measurement.
+
+This is a first-pass structural, source-metadata and semantic review. It is **not** a full-text review of all 29 bibliography entries, a clinical sign-off, or confirmation of current Aura contents.
 
 ## 2. Relationship-by-relationship review
 

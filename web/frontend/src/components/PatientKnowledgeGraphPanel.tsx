@@ -112,6 +112,21 @@ export interface Neo4jPatientGraphPayload {
   signals?: Record<string, unknown>;
 }
 
+export interface PatientCgmWindowSummary {
+  status: "adequate_coverage" | "insufficient_coverage" | "no_data" | string;
+  windowDays: number;
+  observationCount: number;
+  expectedObservations: number;
+  coveragePct: number | null;
+  minimumCoveragePct: number | null;
+  windowStart: string | null;
+  windowEnd: string | null;
+  latestAgeDays: number | null;
+  freshness: "recent" | "stale" | "unknown" | string;
+  signals: Record<string, number>;
+  limitations: string[];
+}
+
 export interface PatientAnalysisResponse {
   provider: string;
   model: string | null;
@@ -120,6 +135,7 @@ export interface PatientAnalysisResponse {
   followUpQuestions: string[];
   contextStats: Record<string, number>;
   safetyNote: string;
+  recordedCgmWindow?: PatientCgmWindowSummary | null;
   activeSignals?: Array<{ code: string; label: string; matchedConcepts?: string[] }>;
   rankedConcepts?: Array<{
     name: string;
@@ -481,48 +497,6 @@ export function buildPatientMetricsSummary(
   return items;
 }
 
-export function buildPatientGlycemicSignals(patient: Patient | null): Record<string, unknown> {
-  if (!patient) return {};
-  const signals: Record<string, unknown> = {};
-  if (typeof patient.hba1c === "number" && Number.isFinite(patient.hba1c) && patient.hba1c > 0) {
-    signals.hba1c = roundMetric(patient.hba1c);
-  }
-  if (typeof patient.fastingGlucose === "number" && Number.isFinite(patient.fastingGlucose) && patient.fastingGlucose > 0) {
-    signals.fastingGlucose = roundMetric(patient.fastingGlucose);
-  }
-  if (typeof patient.bmi === "number" && Number.isFinite(patient.bmi) && patient.bmi > 0) {
-    signals.bmi = roundMetric(patient.bmi);
-  }
-  const summary = patient.cgmSummary;
-  const validReadings = (patient.cgmReadings ?? []).filter(
-    (r) => Number.isFinite(r.cgm) && r.cgm > 0 && Number.isFinite(r.timestamp),
-  );
-  const hasCgmObservations = validReadings.length > 0 || (summary?.totalReadings ?? 0) > 0;
-  if (hasCgmObservations) {
-    const tir = summary?.timeInRangePct ?? patient.timeInRangePct;
-    if (typeof tir === "number" && Number.isFinite(tir) && tir >= 0 && tir <= 100) {
-      signals.timeInRangePct = roundMetric(tir);
-    }
-    if (typeof summary?.timeBelowRangePct === "number" && Number.isFinite(summary.timeBelowRangePct)) {
-      signals.timeBelowRangePct = roundMetric(summary.timeBelowRangePct);
-      if (summary.timeBelowRangePct > 0) signals.hasHypoglycemia = true;
-    }
-    if (typeof summary?.timeAboveRangePct === "number" && Number.isFinite(summary.timeAboveRangePct)) {
-      signals.timeAboveRangePct = roundMetric(summary.timeAboveRangePct);
-      if (summary.timeAboveRangePct >= 25) signals.hasHyperglycemia = true;
-    }
-    if (typeof summary?.cvPct === "number" && Number.isFinite(summary.cvPct)) {
-      signals.cvPct = roundMetric(summary.cvPct);
-    }
-    if (typeof summary?.meanGlucose === "number" && Number.isFinite(summary.meanGlucose)) {
-      signals.meanGlucose = roundMetric(summary.meanGlucose);
-    }
-  }
-  if (patient.riskCategory && patient.riskCategory !== "Unknown") {
-    signals.riskCategory = patient.riskCategory;
-  }
-  return signals;
-}
 
 /**
  * Composes recorded patient facts + biomarkers with Neo4j Aura :MedicalConcept nodes and reviewed links.
@@ -1294,7 +1268,7 @@ export function PatientKnowledgeGraphPanel({
       const result = await fetchDoctorKgEndpoint<PatientAnalysisResponse>(
         `/api/doctor/patients/${encodeURIComponent(effectivePatientId)}/knowledge-graph/analysis`,
         "POST",
-        { signals: buildPatientGlycemicSignals(patient) },
+        { contract_version: "1.0" },
       );
       setAnalysis(result);
     } catch (err: unknown) {
@@ -1803,6 +1777,23 @@ export function PatientKnowledgeGraphPanel({
         {analysis && (
           <div className="space-y-2.5 rounded-xl border border-indigo-100 bg-white p-3 text-xs">
             <p className="leading-relaxed text-slate-700">{analysis.summary}</p>
+
+            {analysis.recordedCgmWindow && (
+              <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[10px] leading-4 text-slate-700" data-testid="cgm-analysis-window">
+                <p className="font-semibold text-slate-800">Server-verified CGM record window</p>
+                {analysis.recordedCgmWindow.status === "adequate_coverage" ? (
+                  <p>
+                    {analysis.recordedCgmWindow.windowDays}-day window · {analysis.recordedCgmWindow.coveragePct ?? "—"}% coverage · ending {formatIsoTimestamp(analysis.recordedCgmWindow.windowEnd ?? undefined)}
+                    {analysis.recordedCgmWindow.freshness === "stale" ? " · historical, not current" : ""}
+                  </p>
+                ) : (
+                  <p>CGM metrics withheld: the record did not meet the required 14-day span and 70% coverage threshold.</p>
+                )}
+                {!!analysis.recordedCgmWindow.limitations?.length && (
+                  <p className="mt-1 text-slate-500">{analysis.recordedCgmWindow.limitations[0]}</p>
+                )}
+              </div>
+            )}
 
             {!!analysis.activeSignals?.length && (
               <div className="flex flex-wrap gap-1">

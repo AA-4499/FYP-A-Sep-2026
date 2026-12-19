@@ -267,8 +267,8 @@ def _build_recommendation_draft(
 
 
 _AI_DRAFT_PROHIBITED_TERMS = re.compile(
-    r"\\b(?:medication|medicines?|insulin|dosage|dose|prescrib(?:e|es|ed|ing|tion)|"
-    r"drug therapy|treatment|therapeutic)\\b",
+    r"\b(?:medication|medicines?|insulin|dosage|dose|prescrib(?:e|es|ed|ing|tion)|"
+    r"drug therapy|treatment|therapeutic)\b",
     re.IGNORECASE,
 )
 

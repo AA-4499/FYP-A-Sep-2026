@@ -374,6 +374,7 @@ def get_patient_knowledge_graph(
     if not patient_id:
         raise PatientNotFoundError("A patient identifier is required.")
     patient = get_patient(patient_id)
+    used_browser_fallback = False
     if not patient and patient_payload:
         payload_id = (
             patient_payload.get("id")
@@ -387,24 +388,52 @@ def get_patient_knowledge_graph(
             "id": patient_id,
             "condition": fallback_condition if isinstance(fallback_condition, str) else None,
         }
+        used_browser_fallback = True
     if not patient:
         raise PatientNotFoundError(f"Patient '{patient_id}' was not found.")
 
     conditions = extract_patient_conditions(patient)
-    signals = extract_patient_signals(patient)
-    concept_names = _patient_clinical_concept_names(conditions, signals)
-    try:
-        from .clinical_knowledge_graph_service import get_clinical_knowledge_graph
-        # Ask Aura only for the matched concepts and their one-hop relationships.
-        # Global ontology/analysis callers retain the full-graph read contract.
-        clinical_graph = get_clinical_knowledge_graph(concept_names=concept_names)
-    except Exception as exc:
-        logger.warning("Could not read Aura concepts while composing patient KG: %s", type(exc).__name__)
-        # Recorded patient conditions remain readable while the shared concept
-        # store is unavailable; the Clinical Concepts/Analysis tabs show errors.
+    signals = {} if used_browser_fallback else extract_patient_signals(patient)
+    if used_browser_fallback:
+        # A browser-provided condition is not an authoritative clinical record.
+        # Keep a visibly unverified label for the legacy Patient view, but do
+        # not query Aura or infer a reviewed ontology context from it.
         clinical_graph = {"nodes": [], "edges": []}
+    else:
+        concept_names = _patient_clinical_concept_names(conditions, signals)
+        try:
+            from .clinical_knowledge_graph_service import get_clinical_knowledge_graph
+            # Ask Aura only for the matched concepts and their one-hop relationships.
+            # Global ontology/analysis callers retain the full-graph read contract.
+            clinical_graph = get_clinical_knowledge_graph(concept_names=concept_names)
+        except Exception as exc:
+            logger.warning("Could not read Aura concepts while composing patient KG: %s", type(exc).__name__)
+            # Recorded patient conditions remain readable while the shared concept
+            # store is unavailable; the Clinical Concepts/Analysis tabs show errors.
+            clinical_graph = {"nodes": [], "edges": []}
 
     result = _compose_patient_graph(patient_id, conditions, clinical_graph, signals=signals)
+    if used_browser_fallback:
+        for node in result["elements"]["nodes"]:
+            data = node.get("data") if isinstance(node, Mapping) else None
+            if not isinstance(data, dict):
+                continue
+            if data.get("kind") == "Patient":
+                data["description"] = "Patient anchor from the authenticated workspace; authoritative Supabase patient summary was not found."
+            elif data.get("kind") == "Condition":
+                data["label"] = f"{data.get('label') or 'Condition'} (unverified)"
+                data["description"] = "Unverified Patient workspace fallback label; not confirmed by the authoritative Supabase clinical summary."
+                data["source"] = "Patient workspace fallback (unverified)"
+                data["evidenceStatus"] = "unverified_fallback"
+        for edge in result["elements"]["edges"]:
+            data = edge.get("data") if isinstance(edge, Mapping) else None
+            if isinstance(data, dict) and data.get("evidenceStatus") == "recorded":
+                data["status"] = "unverified_fallback"
+                data["evidenceStatus"] = "unverified_fallback"
+        result["stats"]["graph_scope"] = (
+            "Unverified Patient workspace fallback; no Supabase clinical summary was found and Aura relationships were not queried."
+        )
+        result["stats"]["matched_concept_count"] = 0
     try:
         from .prediction_history_kg_service import build_prediction_history_shap_elements
         history_elements = build_prediction_history_shap_elements(patient_id)

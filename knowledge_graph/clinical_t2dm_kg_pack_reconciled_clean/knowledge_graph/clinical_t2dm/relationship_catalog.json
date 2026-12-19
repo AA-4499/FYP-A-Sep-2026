@@ -439,9 +439,10 @@
       "relationship": "INFORMS_MANAGEMENT_OF",
       "to": "Type 2 Diabetes",
       "sourceRefs": [
-        "[25]"
+        "[25]",
+        "[30]"
       ],
-      "evidenceNote": "Physical activity is one element considered in Type 2 diabetes and weight-management care; individual goals should be personalized."
+      "evidenceNote": "ADA 2026 guidance recommends assessment of baseline physical activity and sedentary time for people with diabetes and activity counselling when indicated; Section 8 also includes activity in weight-management interventions. This edge does not specify an individualized exercise target or prescribe a plan."
     }
   ]
 }

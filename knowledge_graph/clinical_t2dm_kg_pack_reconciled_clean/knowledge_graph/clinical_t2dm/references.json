@@ -172,7 +172,7 @@
       "url": "https://doi.org/10.1007/s10654-017-0246-y",
       "kind": "systematic review and meta-analysis",
       "v1_usage": "catalogued_not_mapped_in_v1",
-      "note": "Retained in the wider project bibliography but not mapped to any v1 relationship. The review concerns population-level associations between food groups and risk of developing Type 2 diabetes; it is not evidence for an individualized meal recommendation. Do not attach this source to an edge without reviewing the exact claim and obtaining team approval."
+      "note": "Retained in the wider project bibliography and the Dietary Intake concept metadata, but not mapped to any v1 relationship edge. The review concerns population-level associations between food groups and risk of developing Type 2 diabetes; it is not evidence for an individualized meal recommendation. Do not cite it for a specific management edge without reviewing the exact claim and obtaining team approval."
     },
     {
       "ref": "[15]",
@@ -376,6 +376,20 @@
       "url": "https://doi.org/10.2337/dci24-0032",
       "kind": "consensus report",
       "v1_usage": "used"
+    },
+    {
+      "ref": "[30]",
+      "authors": "American Diabetes Association Professional Practice Committee for Diabetes",
+      "title": "5. Facilitating Positive Health Behaviors and Well-being to Improve Health Outcomes: Standards of Care in Diabetes—2026",
+      "publication": "Diabetes Care",
+      "year": 2026,
+      "details": "vol. 49, Supplement 1, pp. S89–S131",
+      "doi": "10.2337/dc26-S005",
+      "url": "https://doi.org/10.2337/dc26-S005",
+      "kind": "clinical guideline",
+      "v1_usage": "used",
+      "firstPublishedOnlineYear": 2025,
+      "note": "Section 5 recommendation 5.34 addresses baseline physical-activity and sedentary-time assessment for all people with diabetes and encouraging increased activity when indicated. Recommendation 5.36 covers adult activity guidance. This supports the general Physical Activity management relationship; it does not provide an individualized prescription. PubMed/publisher records list the ADA Professional Practice Committee for Diabetes as group author."
     }
   ]
 }

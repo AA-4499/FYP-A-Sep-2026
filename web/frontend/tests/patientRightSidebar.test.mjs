@@ -427,6 +427,80 @@ test('Graph Analysis bridges evidence and citations directly into DoctorRecommen
   }
 });
 
+test('Graph Analysis with no provenance-complete recommendation draft does not expose the draft action', async () => {
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith('/knowledge-graph')) {
+      return new Response(
+        JSON.stringify({
+          patient_id: mockPatient.id,
+          elements: { nodes: [{ data: { id: 'patient', label: 'Patient', kind: 'Patient' } }], edges: [] },
+          stats: { matched_concept_count: 1 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        provider: 'rules',
+        model: null,
+        summary: 'No provenance-complete reviewed relationship is available.',
+        observations: ['Reviewed relationships were excluded because provenance checks were incomplete.'],
+        followUpQuestions: [],
+        contextStats: {
+          matchedConcepts: 1,
+          reviewedRelationships: 0,
+          incompleteReviewedRelationshipsExcluded: 2,
+        },
+        activeSignals: [{ code: 'elevated_hba1c', label: 'Elevated HbA1c' }],
+        citedSourceRefs: [],
+        recommendationDraft: null,
+        safetyNote: 'Supports clinician review only.',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  try {
+    const tree = create(React.createElement(PatientRightSidebar, {
+      patient: mockPatient,
+      patientId: mockPatient.id,
+      recommendations: [],
+      canViewKnowledgeGraph: true,
+      isOpen: true,
+      defaultTab: 'knowledge_graph',
+      onDraftRecommendation: () => {
+        throw new Error('Draft callback must not run without verified evidence');
+      },
+      doctorControlsSlot: React.createElement(DoctorRecommendationManager, {
+        patientId: mockPatient.id,
+        items: [],
+        onRefresh: () => {},
+      }),
+    }));
+
+    const hasText = (btn, text) =>
+      btn.children.some((child) => typeof child === 'string' && child.includes(text));
+    const analyseBtn = tree.root.findAllByType('button').find((b) => hasText(b, 'Analyse graph'));
+    assert.ok(analyseBtn, 'Expected Analyse graph button');
+    await act(async () => {
+      await analyseBtn.props.onClick();
+    });
+
+    const draftBtn = tree.root
+      .findAllByType('button')
+      .find((b) => hasText(b, 'Draft from Verified KG Evidence'));
+    assert.equal(draftBtn, undefined, 'No provenance-complete draft must mean no draft action');
+    assert.ok(
+      JSON.stringify(tree.toJSON()).includes('provenance checks were incomplete'),
+      'The analysis limitation should remain visible to the Doctor',
+    );
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test('ClinicalOntologyView exposes 3 global ontology tabs without patient selector or unguarded Edit graph tab', () => {
   const html = renderToStaticMarkup(React.createElement(ClinicalOntologyView));
   assert.ok(html.includes('Clinical Ontology'));

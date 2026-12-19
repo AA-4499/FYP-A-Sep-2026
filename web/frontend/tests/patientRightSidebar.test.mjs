@@ -326,8 +326,10 @@ test('Graph Analysis bridges evidence and citations directly into DoctorRecommen
     }
     return new Response(
       JSON.stringify({
-        provider: 'rules',
-        model: null,
+        provider: 'openai',
+        model: 'gpt-test',
+        recommendationDraftProvider: 'openai',
+        recommendationDraftStatus: 'generated',
         summary: 'Patient records elevated HbA1c and reduced CGM Time in Range with reviewed ontology links.',
         observations: ['Time in Range —ASSESSES→ Glycaemic Control ([20], [22]).'],
         followUpQuestions: ['Check meal timing and post-meal glucose pattern.'],
@@ -401,6 +403,8 @@ test('Graph Analysis bridges evidence and citations directly into DoctorRecommen
 
     const renderedText = JSON.stringify(tree.toJSON());
     assert.ok(renderedText.includes('KG Evidence'), 'Should show KG Evidence provenance badge');
+    assert.ok(renderedText.includes('AI-generated draft — Doctor review required'), 'AI drafts must be clearly marked for Doctor review');
+    assert.ok(renderedText.includes('Verify the clinical meaning and source references'), 'AI draft editor must explain the required review');
     assert.ok(renderedText.includes('[20], [22]'), 'Should pre-fill cited literature sourceRefs');
     const inputs = tree.root.findAllByType('input');
     assert.ok(

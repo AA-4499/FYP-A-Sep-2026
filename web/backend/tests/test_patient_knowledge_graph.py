@@ -74,6 +74,19 @@ class PatientConditionServiceTests(unittest.TestCase):
         self.assertTrue(any(edge['data'].get('evidenceStatus') == 'candidate_for_review'
                             for edge in graph['elements']['edges']))
 
+    def test_supabase_read_failure_does_not_fall_back_to_browser_payload(self):
+        fallback = {'id': 'record-a', 'condition': 'T2DM'}
+        with patch.object(
+            kg, 'get_patient',
+            side_effect=dashboard.SupabaseStorageError('Clinical records unavailable'),
+        ), patch(
+            'services.clinical_knowledge_graph_service.get_clinical_knowledge_graph'
+        ) as clinical_graph:
+            with self.assertRaises(dashboard.SupabaseStorageError):
+                kg.get_patient_knowledge_graph('record-a', patient_payload=fallback)
+
+        clinical_graph.assert_not_called()
+
     def test_minimal_browser_fallback_ignores_untrusted_clinical_fields(self):
         concepts = {
             'nodes': [

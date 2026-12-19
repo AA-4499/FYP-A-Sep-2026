@@ -99,6 +99,7 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertEqual(1, result["contextStats"]["matchedConcepts"])
         self.assertEqual(0, result["contextStats"]["reviewedRelationships"])
         self.assertEqual(1, result["contextStats"]["candidateRelationshipsExcluded"])
+        self.assertIsNone(result["recommendationDraft"])
         self.assertFalse(any("Candidate edge" in item for item in result["observations"]))
 
     def test_glycemic_signals_enrich_concept_ranking_citations_and_recommendation_draft(self):

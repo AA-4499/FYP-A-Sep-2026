@@ -450,6 +450,11 @@ def _graph_context(
                 ref_weights[ref_str] = ref_weights.get(ref_str, 0) + c_weight
 
     cited_source_refs = sorted(ref_weights.keys(), key=lambda r: (-ref_weights[r], r))
+    reviewed_relationship_source_refs = sorted({
+        ref
+        for edge in reviewed_context
+        for ref in edge.get("sourceRefs") or []
+    })
 
     active_signal_summaries = [
         {
@@ -469,6 +474,7 @@ def _graph_context(
         "activeSignals": active_signal_summaries,
         "matchedClinicalConcepts": matched,
         "reviewedRelationships": reviewed_context,
+        "reviewedRelationshipSourceRefs": reviewed_relationship_source_refs,
         "citedSourceRefs": cited_source_refs,
         "unreviewedCandidateRelationshipCount": candidate_count,
         "incompleteReviewedRelationshipCount": incomplete_reviewed_count,
@@ -696,7 +702,7 @@ def analyze_patient_knowledge_graph(
         list(context.get("activeSignals") or []),
         list(context.get("matchedClinicalConcepts") or []),
         list(context.get("reviewedRelationships") or []),
-        list(context.get("citedSourceRefs") or []),
+        list(context.get("reviewedRelationshipSourceRefs") or []),
     )
     result["source"] = "neo4j-aura"
     result["createdAt"] = datetime.now(timezone.utc).isoformat()

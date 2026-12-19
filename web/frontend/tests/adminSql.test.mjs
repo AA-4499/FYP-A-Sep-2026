@@ -10,6 +10,13 @@ const provisioning = sql('supabase_patient_auto_provision');
 const dashboard = sql('supabase_patient_dashboard');
 const admin = sql('supabase_admin_workspace');
 const workflows = sql('supabase_phase2_workflows');
+const recommendationRls = workflows.slice(
+  workflows.indexOf('-- 2. Doctor-in-the-Loop Patient Recommendations table + RLS'),
+  workflows.indexOf('-- 3. Traditional Health Reports table + RLS'),
+);
+if (!recommendationRls || recommendationRls.startsWith(workflows) || !recommendationRls.includes('CREATE POLICY "Doctors manage assigned patient recommendations"')) {
+  throw new Error('Could not isolate the recommendation RLS section from the checked-in Supabase migration');
+}
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 // PGlite decodes json/jsonb columns to JS values; be tolerant of string decoding.
@@ -83,7 +90,9 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
   await db.exec(dashboard);
   await db.exec(admin);
   await db.exec(admin);
-  await db.exec(workflows);
+  // Apply the exact recommendation table/policy section. The remainder of this
+  // migration also provisions Supabase Storage and unrelated clinical RPCs.
+  await db.exec(recommendationRls);
   await db.exec(sql('supabase_prediction_results'));
   await db.exec(sql('supabase_prediction_results'));
   // Supabase's default public-schema grants are simulated explicitly in PGlite.

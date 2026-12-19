@@ -399,6 +399,99 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     assert.ok(await auditCount('Patient unassigned') >= 1);
   });
 
+  await t.test('recommendation RLS restricts patient visibility and Doctor writes to the assigned care team', async () => {
+    await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(10)]);
+
+    const pendingId = await asAccount(2, async (tx) => {
+      const result = await tx.query(
+        `insert into patient_recommendations
+          (patient_id, title, patient_message, source, status, created_by)
+         values ($1, 'Auto suggestion', 'Review this pattern with your care team.', 'auto_generated', 'pending_review', auth.uid())
+         returning id`,
+        ['PT-000001'],
+      );
+      return result.rows[0].id;
+    });
+
+    const patientPending = await asAccount(2, (tx) =>
+      tx.query('select id from patient_recommendations where id=$1', [pendingId]));
+    assert.equal(patientPending.rows.length, 0, 'Patients cannot read pending recommendations');
+
+    const otherPatientRows = await asAccount(3, (tx) =>
+      tx.query('select id from patient_recommendations'));
+    assert.equal(otherPatientRows.rows.length, 0, 'A different Patient cannot read another Patient recommendation');
+
+    await assert.rejects(
+      asAccount(2, (tx) => tx.query(
+        `insert into patient_recommendations
+          (patient_id, title, patient_message, source, status, created_by)
+         values ($1, 'Forged doctor item', 'Not permitted', 'doctor_authored', 'approved', auth.uid())`,
+        ['PT-000001'],
+      )),
+      /row-level security/,
+      'Patients cannot create doctor-authored or approved recommendations',
+    );
+    await assert.rejects(
+      asAccount(3, (tx) => tx.query(
+        `insert into patient_recommendations
+          (patient_id, title, patient_message, source, status, created_by)
+         values ($1, 'Cross-patient item', 'Not permitted', 'auto_generated', 'pending_review', auth.uid())`,
+        ['PT-000001'],
+      )),
+      /row-level security/,
+      'Patients cannot enqueue a recommendation for another patient',
+    );
+
+    const assignedDoctorPending = await asAccount(10, (tx) =>
+      tx.query('select id, status from patient_recommendations where id=$1', [pendingId]),
+      { role: 'doctor' },
+    );
+    assert.equal(assignedDoctorPending.rows.length, 1);
+    assert.equal(assignedDoctorPending.rows[0].status, 'pending_review');
+
+    const unassignedDoctorRows = await asAccount(14, (tx) =>
+      tx.query('select id from patient_recommendations where id=$1', [pendingId]),
+      { role: 'doctor' },
+    );
+    assert.equal(unassignedDoctorRows.rows.length, 0, 'An unassigned Doctor cannot read the recommendation');
+
+    await asAccount(10, (tx) => tx.query(
+      `update patient_recommendations
+       set status='approved', reviewed_by=auth.uid(), reviewed_at=now()
+       where id=$1`,
+      [pendingId],
+    ), { role: 'doctor' });
+
+    const approvedPatientRows = await asAccount(2, (tx) =>
+      tx.query('select id, status from patient_recommendations where id=$1', [pendingId]));
+    assert.deepEqual(approvedPatientRows.rows, [{ id: pendingId, status: 'approved' }]);
+
+    const otherPatientStillBlocked = await asAccount(3, (tx) =>
+      tx.query('select id from patient_recommendations where id=$1', [pendingId]));
+    assert.equal(otherPatientStillBlocked.rows.length, 0);
+
+    const patientCannotChangeReviewStatus = await asAccount(2, (tx) =>
+      tx.query(`update patient_recommendations set status='rejected' where id=$1 returning id`, [pendingId]));
+    assert.equal(patientCannotChangeReviewStatus.rows.length, 0, 'Patients cannot approve or reject recommendations');
+
+    const assignedDoctorCanCreateOwnDraft = await asAccount(10, async (tx) => {
+      const result = await tx.query(
+        `insert into patient_recommendations
+          (patient_id, title, patient_message, source, status, created_by)
+         values ($1, 'Doctor-authored draft', 'Doctor-reviewed message.', 'doctor_authored', 'approved', auth.uid())
+         returning id, status`,
+        ['PT-000001'],
+      );
+      return result.rows[0];
+    }, { role: 'doctor' });
+    assert.equal(assignedDoctorCanCreateOwnDraft.status, 'approved');
+
+    const patientSeesOnlyApprovedRows = await asAccount(2, (tx) =>
+      tx.query('select status from patient_recommendations order by title'));
+    assert.equal(patientSeesOnlyApprovedRows.rows.length, 2);
+    assert.ok(patientSeesOnlyApprovedRows.rows.every((row) => row.status === 'approved'));
+  });
+
   await t.test('saved predictions are shared with the owner and assigned doctor, and remain immutable', async () => {
     await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(10)]);
     const insert = `insert into patient_prediction_results(id,patient_id,event_summary,engine,output,model_sha256)

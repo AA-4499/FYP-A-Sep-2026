@@ -10,6 +10,7 @@ from typing import Any, Dict, Iterable, List, Mapping, Optional
 import requests
 
 from services.clinical_knowledge_graph_service import get_clinical_knowledge_graph
+from services.clinical_knowledge_sources_service import get_clinical_knowledge_sources
 from services.kg_concept_normalization import concept_lookup_key
 
 _OPENAI_URL = "https://api.openai.com/v1/responses"
@@ -198,7 +199,11 @@ def _build_recommendation_draft(
     ranked_concepts: List[Dict[str, Any]],
     reviewed_relationships: List[Dict[str, Any]],
     cited_refs: List[str],
-) -> Dict[str, Any]:
+) -> Optional[Dict[str, Any]]:
+    # A draft must have at least one provenance-complete relationship and one
+    # resolved bibliography citation. A signal-only template is not a KG draft.
+    if not reviewed_relationships or not cited_refs:
+        return None
     signal_codes = {str(sig.get("code")) for sig in active_signals}
     signal_labels = [str(sig.get("label")) for sig in active_signals if sig.get("label")]
     concept_names = [str(c.get("name")) for c in ranked_concepts[:4] if c.get("name")]
@@ -208,7 +213,7 @@ def _build_recommendation_draft(
         category = "Monitoring"
         priority = "Urgent"
         message = (
-            "Your care team reviewed your glucose pattern and noted low-glucose signals. "
+            "Your saved glucose record contains a low-glucose signal for care-team review. "
             "Please confirm recent sensor readings with your approved monitor and review meal and activity timing with your clinician before making routine changes."
         )
     elif "suboptimal_tir" in signal_codes or "hyperglycemia_signal" in signal_codes:
@@ -260,9 +265,55 @@ def _build_recommendation_draft(
     }
 
 
+def _reference_ids(value: Any) -> List[str]:
+    if isinstance(value, str):
+        values = [value]
+    elif isinstance(value, (list, tuple, set)):
+        values = list(value)
+    else:
+        return []
+    return [item.strip() for item in values if isinstance(item, str) and item.strip()]
+
+
+def _verified_source_refs(
+    value: Any,
+    references: Mapping[str, Mapping[str, Any]],
+) -> List[str]:
+    """Keep only bibliography references explicitly mapped into the v1 T2DM pack."""
+    return [
+        ref for ref in _reference_ids(value)
+        if ref in references and references[ref].get("v1_usage") == "used"
+    ]
+
+
+def _has_reviewed_provenance(
+    edge: Mapping[str, Any],
+    references: Mapping[str, Mapping[str, Any]],
+) -> bool:
+    """Apply the same provenance requirements used by the What-If evidence gate."""
+    if str(edge.get("evidenceStatus") or "").strip().casefold() != "reviewed":
+        return False
+    if str(edge.get("evidenceType") or "").strip().casefold() != "literature":
+        return False
+    if str(edge.get("scope") or "").strip().casefold() != "type 2 diabetes":
+        return False
+    if str(edge.get("schemaVersion") or "").strip() != "t2dm-medical-kg-v1":
+        return False
+    if not str(edge.get("evidenceNote") or "").strip():
+        return False
+    if not all(str(edge.get(key) or "").strip() for key in ("source", "target", "sourceName", "targetName", "predicate")):
+        return False
+    source_refs = _reference_ids(edge.get("sourceRefs"))
+    if not source_refs:
+        return False
+    # Reject the entire relationship if any citation is unresolved or not used.
+    return len(_verified_source_refs(source_refs, references)) == len(source_refs)
+
+
 def _graph_context(
     patient_graph: Mapping[str, Any],
     clinical_graph: Mapping[str, Any],
+    references: Mapping[str, Mapping[str, Any]],
     patient_signals: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     elements = patient_graph.get("elements") or {}
@@ -325,12 +376,20 @@ def _graph_context(
 
     matched_ids = set(matched_by_id.keys())
     relationship_records = clinical_graph.get("edges") or []
-    reviewed_raw = [
+    relevant_edges = [
         edge for edge in relationship_records
         if isinstance(edge, Mapping)
-        and str(edge.get("evidenceStatus") or "").casefold() == "reviewed"
         and (str(edge.get("source") or "") in matched_ids or str(edge.get("target") or "") in matched_ids)
     ]
+    reviewed_raw = [
+        edge for edge in relevant_edges
+        if _has_reviewed_provenance(edge, references)
+    ]
+    incomplete_reviewed_count = sum(
+        1 for edge in relevant_edges
+        if str(edge.get("evidenceStatus") or "").strip().casefold() == "reviewed"
+        and not _has_reviewed_provenance(edge, references)
+    )
     for edge in reviewed_raw:
         for endpoint in (str(edge.get("source") or ""), str(edge.get("target") or "")):
             if endpoint in concept_scores:
@@ -351,7 +410,7 @@ def _graph_context(
             "name": matched_by_id[cid].get("name"),
             "category": matched_by_id[cid].get("category"),
             "description": matched_by_id[cid].get("description"),
-            "sourceRefs": list(matched_by_id[cid].get("sourceRefs") or []),
+            "sourceRefs": _verified_source_refs(matched_by_id[cid].get("sourceRefs"), references),
             "relevanceScore": concept_scores.get(cid, 0),
             "matchedBy": concept_reasons.get(cid, []),
         }
@@ -370,7 +429,7 @@ def _graph_context(
             "source": edge.get("sourceName"),
             "predicate": edge.get("predicate"),
             "target": edge.get("targetName"),
-            "sourceRefs": list(edge.get("sourceRefs") or []),
+            "sourceRefs": _verified_source_refs(edge.get("sourceRefs"), references),
             "evidenceNote": edge.get("evidenceNote") or "",
         }
         for edge in reviewed_sorted
@@ -412,6 +471,7 @@ def _graph_context(
         "reviewedRelationships": reviewed_context,
         "citedSourceRefs": cited_source_refs,
         "unreviewedCandidateRelationshipCount": candidate_count,
+        "incompleteReviewedRelationshipCount": incomplete_reviewed_count,
         "conditionNodeCount": len(conditions),
         "activeSignalCount": len(active_signal_summaries),
         "matchedConceptCount": len(matched),
@@ -486,6 +546,11 @@ def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
             str(context["unreviewedCandidateRelationshipCount"]) +
             " candidate relationship(s) were excluded because they are not marked reviewed."
         )
+    if context.get("incompleteReviewedRelationshipCount"):
+        observations.append(
+            str(context["incompleteReviewedRelationshipCount"]) +
+            " relationship(s) marked reviewed were excluded because provenance, scope, schema or bibliography checks were incomplete."
+        )
     if not shared_count:
         observations.append("The shared graph has zero clinical concepts available.")
 
@@ -506,6 +571,7 @@ def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
             "reviewedRelationships": len(relationships),
             "citedSources": len(cited_refs),
             "candidateRelationshipsExcluded": int(context.get("unreviewedCandidateRelationshipCount") or 0),
+            "incompleteReviewedRelationshipsExcluded": int(context.get("incompleteReviewedRelationshipCount") or 0),
             "sharedConceptsAvailable": shared_count,
         },
         "safetyNote": "Graph interpretation supports clinician review. It does not diagnose a condition or prescribe treatment.",
@@ -580,6 +646,7 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
             "reviewedRelationships": int(context.get("reviewedRelationshipCount") or 0),
             "citedSources": len(context.get("citedSourceRefs") or []),
             "candidateRelationshipsExcluded": int(context.get("unreviewedCandidateRelationshipCount") or 0),
+            "incompleteReviewedRelationshipsExcluded": int(context.get("incompleteReviewedRelationshipCount") or 0),
             "sharedConceptsAvailable": int(context.get("sharedConceptCount") or 0),
         },
         "safetyNote": "AI output is a graph summary for clinician review, not a diagnosis or treatment plan.",
@@ -597,7 +664,25 @@ def analyze_patient_knowledge_graph(
         raise KnowledgeGraphAnalysisUnavailableError(
             "The shared clinical concept graph could not be read. Check the Aura connection and seed data."
         ) from None
-    context = _graph_context(patient_graph, clinical_graph, patient_signals=patient_signals)
+    try:
+        source_payload = get_clinical_knowledge_sources()
+    except Exception:
+        raise KnowledgeGraphAnalysisUnavailableError(
+            "The checked-in clinical bibliography could not be verified. No evidence-grounded analysis was produced."
+        ) from None
+    raw_references = source_payload.get("references") if isinstance(source_payload, Mapping) else None
+    references = {
+        str(item.get("ref")): dict(item)
+        for item in (raw_references or [])
+        if isinstance(item, Mapping) and isinstance(item.get("ref"), str)
+    } if isinstance(raw_references, list) else {}
+    if not references:
+        raise KnowledgeGraphAnalysisUnavailableError(
+            "The checked-in clinical bibliography contains no usable references. No evidence-grounded analysis was produced."
+        )
+    context = _graph_context(
+        patient_graph, clinical_graph, references, patient_signals=patient_signals
+    )
     provider = os.getenv("KG_AI_PROVIDER", "rules").strip().casefold()
     if provider == "openai":
         result = _openai_analysis(context)

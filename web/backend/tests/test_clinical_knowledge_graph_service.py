@@ -76,10 +76,12 @@ class PatientSubgraphReadTests(unittest.TestCase):
     def test_candidate_relationship_metadata_is_preserved_and_missing_status_fails_closed(self):
         matched = node("Type 2 Diabetes", "Disease")
         neighbor = node("Diabetic Ketoacidosis", "Complication")
+        candidate = relationship(matched, neighbor, "ASSOCIATED_WITH")
+        candidate["evidenceStatus"] = None
         tx = Mock()
         tx.run.side_effect = [
             [matched],
-            [relationship(matched, neighbor, "ASSOCIATED_WITH", evidenceStatus=None)],
+            [candidate],
         ]
 
         result = kg._read_patient_subgraph(tx, ["Type 2 Diabetes"])

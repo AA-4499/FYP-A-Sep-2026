@@ -110,6 +110,14 @@ The repository and `render.yaml` default to `KG_AI_PROVIDER=rules`; the OpenAI A
 
 **Verification boundary:** the AI request is exercised with mocked responses in CI; no live OpenAI call or provider configuration change is claimed. CGM/Supabase/Neo4j integration tests mock upstream systems; passing CI does not prove live Render, Supabase or Aura configuration.
 
+## Shared deployment status — read-only audit, 19 December 2026
+
+The dedicated Render KG API service `diabetes-digital-twin-kg-api` (`srv-dbgtspifngtc73b7jadg`) is configured to deploy from `main`, with the current live deploy at `6250a2761759be70a019bbfe6712dcd32099c390`. The companion `diabetes-digital-twin-api` service (`srv-dbecccnb9u1s7397pk70`) is configured for `TrainingModel` and was observed suspended. The server-derived CGM analysis endpoint and optional AI recommendation path on `KnowledgeGraph` are therefore not confirmed deployed to the shared hosted API.
+
+A connector branch-target mistake briefly triggered an auto-deploy of detached commit `055a87725c1723856750264c576794111e8ec9f5` to the KG API. The branch was restored to the previously verified `main` SHA using an expected-head check; the temporary deployment is deactivated and the current live deployment is back on `6250a276...`. The detached commit contained only the first CGM service/test files, not the later endpoint integration. No Render service settings, environment values or infrastructure were manually changed. Do not switch the service to `KnowledgeGraph` or deploy this work without the service owner's/group leader's explicit approval.
+
+A passing GitHub CI or Vercel Preview verifies repository tests/builds only. It does not prove live Render, Supabase or Aura configuration. The current API code, OpenAI provider configuration and RLS migration require authorised staging/UAT before release.
+
 ## Endpoints to verify
 
 | Endpoint | Expected purpose |

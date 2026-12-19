@@ -505,6 +505,9 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     const reactivatedPatientRows = await asAccount(2, (tx) =>
       tx.query('select id from patient_recommendations where id=$1', [pendingId]));
     assert.equal(reactivatedPatientRows.rows.length, 1, 'Reactivated Patients regain access to approved own recommendations');
+    // Suspending a Patient removes its Doctor assignment; reactivation does not
+    // silently restore that assignment, so Admin must explicitly assign again.
+    await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(10)]);
 
     const otherPatientStillBlocked = await asAccount(3, (tx) =>
       tx.query('select id from patient_recommendations where id=$1', [pendingId]));

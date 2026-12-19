@@ -1,5 +1,10 @@
 -- Phase 2: Personalized profiles, Doctor-in-the-Loop Recommendations,
 -- Traditional Health Reports (table + private storage), and Clinical Logging RPCs.
+--
+-- Apply AFTER the base patient schema/auth migrations AND
+-- docs/supabase_admin_workspace.sql. This script uses the active-account,
+-- patient-number, assigned-Doctor and active-Admin helper functions defined
+-- by the admin workspace migration. Do not run it before those helpers exist.
 
 -- 1. Profile personalization column + safe self-update RPC
 ALTER TABLE public.profiles

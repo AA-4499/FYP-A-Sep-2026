@@ -62,7 +62,6 @@
 | API-G08 | Two rows unexpectedly match the requested ID/patient pair. | Treat as inconsistent storage; fail closed. |
 | API-G09 | Supabase snapshot fetch fails. | HTTP 503; do not fall back to caller-supplied numeric values. |
 | API-G10 | Unknown request fields include browser-supplied forecast/SHAP content. | Reject; v1 accepts only `contract_version` and `prediction_id`. |
-
 | API-G11 | An authenticated non-Doctor role (including a patient) calls the Doctor endpoint. | HTTP 403; assignment lookup and guardrail evaluation are not invoked. |
 | API-G12 | Doctor assignment lookup is unavailable. | HTTP 503; fail closed and do not invoke guardrail evaluation. |
 | API-G13 | The Doctor is assigned and the saved-prediction validator rejects the request/snapshot. | HTTP 400; do not return a partial evaluation. |

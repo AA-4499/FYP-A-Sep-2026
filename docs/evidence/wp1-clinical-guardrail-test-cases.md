@@ -24,6 +24,7 @@
 | KG-G13 | A reviewed edge cites any reference missing from `references.json` or whose `v1_usage` is not `used`. | Exclude the whole edge; do not cite the unresolved reference or use it to create a recommendation draft. |
 | KG-G14 | The project bibliography cannot be loaded or contains no usable references. | Fail closed with an unavailable response; do not return an evidence-grounded analysis or draft. |
 | KG-G15 | No provenance-complete reviewed relationship remains after filtering. | Do not expose the `Draft from Verified KG Evidence` action; signal-only content is not presented as a KG-grounded recommendation draft. |
+| KG-G16 | Matched concepts have their own bibliography references, but only a subset of references is attached to eligible reviewed relationships. | The recommendation draft's `sourceRefs` must contain only the eligible reviewed-relationship references, not concept-only citations. |
 
 ## B. Numerical forecast tests
 

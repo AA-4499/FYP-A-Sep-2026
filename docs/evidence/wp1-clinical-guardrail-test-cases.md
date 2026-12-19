@@ -20,6 +20,10 @@
 | KG-G09 | Aura contains extra Patient, Person, CGMReading or event nodes. | The clinical evidence reader and guardrail rules use only concept-to-concept edges; no patient/event node is persisted. |
 | KG-G10 | Repeated evaluation of one saved prediction. | No Aura writes, approvals, deletions or duplicate graph records. |
 | KG-G11 | An edge is marked `reviewed` but its `evidenceType` is missing/non-literature, its `schemaVersion` is missing/legacy, or its scope is mixed/ambiguous. | Exclude it; missing metadata must not be silently defaulted or treated as Type 2 Diabetes evidence. |
+| KG-G12 | Patient graph analysis sees an edge marked `reviewed` but the literature evidence type, exact Type 2 Diabetes scope, schema version, evidence note or endpoint metadata is missing/unsupported. | Exclude it from analysis and draft generation; record the incomplete-provenance count. |
+| KG-G13 | A reviewed edge cites any reference missing from `references.json` or whose `v1_usage` is not `used`. | Exclude the whole edge; do not cite the unresolved reference or use it to create a recommendation draft. |
+| KG-G14 | The project bibliography cannot be loaded or contains no usable references. | Fail closed with an unavailable response; do not return an evidence-grounded analysis or draft. |
+| KG-G15 | No provenance-complete reviewed relationship remains after filtering. | Do not expose the `Draft from Verified KG Evidence` action; signal-only content is not presented as a KG-grounded recommendation draft. |
 
 ## B. Numerical forecast tests
 

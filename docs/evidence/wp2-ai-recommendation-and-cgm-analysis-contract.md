@@ -26,7 +26,7 @@ The URL patient ID is not caller-selected evidence. The backend:
 
 1. Authenticates a Doctor.
 2. Verifies the Doctor is assigned to the URL patient using the caller's authenticated session/token.
-3. Rejects client-supplied `signals` or unsupported body fields.
+3. Requires exactly `contract_version: "1.0"`; rejects missing/unsupported versions, client-supplied `signals` and other unsupported body fields before any CGM, patient graph or Aura read.
 4. Reads the selected patient's CGM rows using the backend-only Supabase credential.
 5. Reads the selected patient's authoritative graph context and the reusable clinical KG.
 6. Resolves bibliography references and includes only provenance-complete reviewed relationships in the analysis context.
@@ -128,7 +128,7 @@ Relevant regression coverage:
 - `web/frontend/tests/patientRightSidebar.test.mjs`: Doctor analysis request contains only `contract_version`; AI draft is visibly labelled for Doctor review.
 - `web/frontend/src/components/PatientKnowledgeGraphPanel.tsx`: displays server-verified coverage/freshness, not browser-computed analysis signals.
 
-[CI #291](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50501451054) passed with 243 backend tests and 310 frontend tests; TypeScript and build passed. [Vercel Preview #197](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50501451123) passed. The subsequent occupied-interval coverage refinement is verified by [CI #296](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50501861919) and [CI #297](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50501877255), each with 244 backend tests and 310 frontend tests, TypeScript and build passed. Previews #202 and #203 passed.
+[CI #291](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50501451054) passed with 243 backend tests and 310 frontend tests; TypeScript and build passed. [Vercel Preview #197](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50501451123) passed. The subsequent occupied-interval coverage refinement is verified by [CI #296](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50501861919) and [CI #297](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50501877255), each with 244 backend tests and 310 frontend tests, TypeScript and build passed. Previews #202 and #203 passed. The strict versioned request contract and regression rejecting missing/unsupported `contract_version` before data access passed [CI #302](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50502359215): **245 backend tests**, **310 frontend tests**, TypeScript and build passed; [Vercel Preview #208](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50502359192) passed.
 
 These runs use mocked Supabase/Neo4j/OpenAI boundaries and isolated test data. They do not verify a live OpenAI call, live Supabase migration or patient record, live Aura graph or shared Render deployment.
 
@@ -137,7 +137,9 @@ These runs use mocked Supabase/Neo4j/OpenAI boundaries and isolated test data. T
 - `web/backend/.env.example` defaults `KG_AI_PROVIDER=rules`.
 - `render.yaml` declares `KG_AI_PROVIDER=rules`, `OPENAI_API_KEY` as a non-synced secret slot and a model name. This declaration does not prove the shared Render service has the optional secret configured.
 - Never commit an OpenAI key, put it in a browser/Vite environment variable or enable external model processing without the team's privacy/governance approval.
-- No shared Render settings, secrets or deployments were changed for this work.
+- Read-only Render inspection on 19 December 2026 found `diabetes-digital-twin-kg-api` (`srv-dbgtspifngtc73b7jadg`) configured for `main`; its current live deployment is commit `6250a2761759be70a019bbfe6712dcd32099c390`. The companion `diabetes-digital-twin-api` service (`srv-dbecccnb9u1s7397pk70`) is configured for `TrainingModel` and is suspended. Neither service is running the current `KnowledgeGraph` branch implementation.
+- Audit note: a GitHub connector `create_file` call unexpectedly ignored its branch argument and briefly advanced `main` to detached commit `055a87725c1723856750264c576794111e8ec9f5`. The new files were rebuilt on `KnowledgeGraph`; `main` was restored to its previously verified SHA `6250a2761759be70a019bbfe6712dcd32099c390` with an expected-head check. Render's existing auto-deploy briefly built the detached commit, which is now deactivated; the current live deployment is back on the restored `main` SHA. The temporary commit contained only the initial CGM summary service/test, not the subsequently integrated endpoint.
+- No Render settings, secrets or infrastructure configuration were changed manually. The current Graph Analysis and AI draft code is not confirmed deployed to the hosted KG API.
 - No live Supabase SQL was applied. The recommendation RLS work remains source/PGlite verified.
 - No Aura records or relationship statuses were changed.
 

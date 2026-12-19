@@ -54,7 +54,8 @@ def _no_data() -> Dict[str, Any]:
         "window_days": 14,
         "minimum_coverage_pct": _MINIMUM_COVERAGE_PCT,
         "observation_count": 0,
-        "expected_observations": _EXPECTED_SAMPLES,
+        "active_intervals": 0,
+        "expected_intervals": _EXPECTED_SAMPLES,
         "coverage_pct": 0.0,
         "window_start": None,
         "window_end": None,
@@ -89,7 +90,18 @@ def _summarise_window(
 
     values = [value for _, value in window_rows]
     count = len(values)
-    coverage = min(100.0, count / _EXPECTED_SAMPLES * 100.0)
+    # Estimate active CGM time by distinct occupied 15-minute intervals, not
+    # raw row count. High-frequency or duplicate samples inside one interval
+    # must not inflate sensor coverage when many other intervals are missing.
+    occupied_intervals = {
+        min(
+            _EXPECTED_SAMPLES - 1,
+            max(0, int((stamp - start).total_seconds() // _SAMPLE_INTERVAL.total_seconds())),
+        )
+        for stamp, _ in window_rows
+    }
+    active_intervals = len(occupied_intervals)
+    coverage = min(100.0, active_intervals / _EXPECTED_SAMPLES * 100.0)
     span = window_rows[-1][0] - window_rows[0][0]
     complete_window = span >= (_WINDOW - _SAMPLE_INTERVAL)
     adequate = complete_window and coverage >= _MINIMUM_COVERAGE_PCT
@@ -102,7 +114,8 @@ def _summarise_window(
         "window_days": 14,
         "minimum_coverage_pct": _MINIMUM_COVERAGE_PCT,
         "observation_count": count,
-        "expected_observations": _EXPECTED_SAMPLES,
+        "active_intervals": active_intervals,
+        "expected_intervals": _EXPECTED_SAMPLES,
         "coverage_pct": round(coverage, 1),
         "window_start": window_rows[0][0].isoformat(),
         "window_end": window_rows[-1][0].isoformat(),

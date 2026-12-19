@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import os
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from neo4j import GraphDatabase
 
@@ -261,13 +261,19 @@ def _read_patient_subgraph(tx, concept_names: List[str]) -> Dict[str, Any]:
         "Patient-scoped one-hop context around matched concepts; patient records remain in Supabase",
     )
 
-def get_clinical_knowledge_graph(concept_names: List[str] | None = None) -> Dict[str, Any]:
+def get_clinical_knowledge_graph(concept_names: Optional[List[str]] = None) -> Dict[str, Any]:
     """Return the reusable graph, or only one-hop context for supplied concepts.
 
     Global ontology/analysis views omit `concept_names` and retain the full
     graph contract. Patient graph composition supplies canonical concept names
     so Aura returns only matched nodes and their adjacent relationships.
     """
+    if concept_names is not None and not any(str(name).strip() for name in concept_names):
+        return _format_graph(
+            [],
+            [],
+            "No patient concepts supplied; no Aura relationship query executed",
+        )
     try:
         database = (os.getenv("CLINICAL_KG_NEO4J_DATABASE") or os.getenv("NEO4J_DATABASE") or "neo4j").strip() or "neo4j"
         with _driver().session(database=database) as session:

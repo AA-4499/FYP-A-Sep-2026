@@ -407,14 +407,29 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(10)]);
 
     const pendingId = await asAccount(2, async (tx) => {
-      const result = await tx.query(
-        `insert into patient_recommendations
-          (patient_id, title, patient_message, source, status, created_by)
-         values ($1, 'Auto suggestion', 'Review this pattern with your care team.', 'auto_generated', 'pending_review', auth.uid())
-         returning id`,
-        ['PT-000001'],
-      );
-      return result.rows[0].id;
+      const context = (await tx.query(`
+        select auth.uid() as uid,
+          public.current_account_active() as active,
+          public.current_patient_number() as patient_number,
+          public.is_assigned_to_patient('PT-000001') as assigned,
+          public.is_active_admin() as active_admin
+      `)).rows[0];
+      assert.equal(context.active, true, 'Patient account must be active for recommendation access');
+      assert.equal(context.patient_number, 'PT-000001', 'Patient session must resolve its own patient number');
+      assert.equal(context.assigned, false);
+      assert.equal(context.active_admin, false);
+      try {
+        const result = await tx.query(
+          `insert into patient_recommendations
+            (patient_id, title, patient_message, source, status, created_by)
+           values ($1, 'Auto suggestion', 'Review this pattern with your care team.', 'auto_generated', 'pending_review', auth.uid())
+           returning id`,
+          ['PT-000001'],
+        );
+        return result.rows[0].id;
+      } catch (error) {
+        throw new Error(`Patient auto-generated insert rejected (session context ${JSON.stringify(context)}): ${error.message}`);
+      }
     });
 
     await assert.rejects(

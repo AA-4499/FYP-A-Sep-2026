@@ -146,7 +146,7 @@ class PatientCgmSummaryTests(unittest.TestCase):
             for index in range(806)
         ]
         for slot in occupied_slots:
-            for minute in (0, 5, 10):
+            for minute in (5, 10, 15):
                 stamp = start + timedelta(minutes=15 * slot + minute)
                 rows.append({
                     "id": len(rows) + 1,

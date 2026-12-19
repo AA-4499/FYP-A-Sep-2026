@@ -84,6 +84,9 @@ CREATE INDEX IF NOT EXISTS idx_patient_recommendations_patient_status
 
 ALTER TABLE public.patient_recommendations ENABLE ROW LEVEL SECURITY;
 
+-- Stable helper results that do not depend on the current row are wrapped in
+-- scalar SELECTs so PostgreSQL can cache them per statement. Keep
+-- is_assigned_to_patient(patient_id) row-dependent: its argument changes per row.
 DROP POLICY IF EXISTS "Patients read approved own recommendations" ON public.patient_recommendations;
 CREATE POLICY "Patients read approved own recommendations"
   ON public.patient_recommendations FOR SELECT TO authenticated

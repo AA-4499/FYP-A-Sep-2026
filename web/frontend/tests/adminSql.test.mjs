@@ -406,7 +406,7 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
   await t.test('recommendation RLS restricts patient visibility and Doctor writes to the assigned care team', async () => {
     await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(10)]);
 
-    const pendingId = await asAccount(2, async (tx) => {
+    await asAccount(2, async (tx) => {
       const context = (await tx.query(`
         select auth.uid() as uid,
           public.current_account_active() as active,

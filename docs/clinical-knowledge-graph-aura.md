@@ -68,11 +68,31 @@ For condition extraction, the backend reads the selected summary's recorded fiel
 
 ## Graph analysis and AI provider
 
-The Doctor's Graph Analysis tab compares the selected patient's recorded condition nodes against the shared clinical concept graph.
+The Doctor's Graph Analysis tab compares the selected patient's recorded condition nodes and server-derived glycemic signals against the shared clinical concept graph.
 
-By default `KG_AI_PROVIDER=rules` produces an on-backend graph-grounded summary. It reports direct condition/concept matches and uses only relationships with `evidenceStatus=reviewed`. Relationships labelled `candidate_for_review` are counted but excluded from reasoning.
+By default `KG_AI_PROVIDER=rules` produces an on-backend graph-grounded summary and deterministic recommendation draft. Only relationships with exact `evidenceStatus=reviewed` and the full Type 2 Diabetes/literature/schema/bibliography provenance gate can support reasoning. Candidate, rejected, missing or incomplete edges are excluded.
 
-To enable a hosted model, configure backend-only values:
+The Doctor analysis endpoint is:
+
+```http
+POST /api/doctor/patients/<patient_id>/knowledge-graph/analysis
+Authorization: Bearer <Supabase access token>
+Content-Type: application/json
+
+{"contract_version":"1.0"}
+```
+
+The backend checks the Doctor's assignment before reading data. The request rejects any client-supplied `signals`; the browser cannot replace HbA1c, TIR, TBR, TAR or glucose values. After assignment verification, the backend reads only the requested patient's own CGM fields from Supabase using the server-only key, then returns aggregate `recordedCgmWindow` metadata to the Doctor UI.
+
+### CGM assessment boundary
+
+The implementation uses a full 14-day window and requires at least 70% occupied 15-minute intervals. It deduplicates timestamped observations, counts an interval once even when multiple high-frequency readings fall inside it, and never interpolates missing values. If the full span or coverage threshold is not met, CGM-derived metrics are withheld. If the window is more than 14 days old, the UI and analysis mark it as historical, not current.
+
+The duration and data-availability gate follows the [ADA Standards of Care in Diabetes—2026, Section 6](https://diabetesjournals.org/care/article/49/Supplement_1/S132/163927/6-Glycemic-Goals-Hypoglycemia-and-Hyperglycemic/), which describes a 10–14-day CGM assessment with at least 70% active data. This repository uses 14 days. Its occupied-15-minute-interval measure is a software estimate from recorded samples, not device wear-time telemetry. The resulting TIR/TBR/TAR/mean/CV values are descriptive summaries, not personalised targets or treatment instructions.
+
+### Optional OpenAI draft generation
+
+The optional provider can return a clinician-facing analysis and a structured recommendation draft:
 
 ```dotenv
 KG_AI_PROVIDER=openai
@@ -80,7 +100,15 @@ OPENAI_API_KEY=<your-own-server-side-key>
 OPENAI_MODEL=gpt-5.4-mini
 ```
 
-Never send the OpenAI key to the frontend or commit it. The model request is minimised to recorded condition labels, matched concept details, cited source references, and reviewed relationships; it omits the patient ID, demographic values and raw readings. The prompt treats graph fields as untrusted data and ignores instructions embedded in concept descriptions or evidence notes. Because condition labels are still health-related data, enable external model processing only if it is permitted by the team's privacy and project governance. The analysis is decision support for a clinician, not a diagnosis or a treatment plan.
+Never send the OpenAI key to the frontend or commit it. The backend sends no patient ID, demographics, raw CGM observations, exact sample timestamps, exact window start/end timestamps or observation counts. The model receives aggregate CGM metrics only when the server-side coverage gate passes, together with condition/concept context and reviewed relationship evidence.
+
+The Responses API uses a strict JSON Schema and `store=false`. The backend independently validates each `sourceRefs` item against the source IDs on fully reviewed, bibliography-resolved relationships; concept-only citations and invented IDs are rejected. Categories and priorities are allowlisted, and any draft containing medication, insulin, dosage, prescription, drug-therapy or treatment wording is rejected. Candidate relationships never contribute.
+
+The Doctor UI labels the result **AI-generated draft — Doctor review required**. The draft enters the editable Doctor recommendation manager; the model cannot approve, publish or send it. Only an explicit Doctor review/edit/publish action can make the recommendation visible in the Patient workspace. If no reviewed source is available or validation fails, no AI draft action is exposed.
+
+The repository and `render.yaml` default to `KG_AI_PROVIDER=rules`; the OpenAI API key is an optional backend-only secret slot. Do not enable the optional provider until the team/project's privacy and governance requirements permit the external processing. Condition labels and aggregate health measurements remain sensitive health context even when identifiers are omitted. The analysis/draft is decision support for Doctor review, not a diagnosis or treatment plan.
+
+**Verification boundary:** the AI request is exercised with mocked responses in CI; no live OpenAI call or provider configuration change is claimed. CGM/Supabase/Neo4j integration tests mock upstream systems; passing CI does not prove live Render, Supabase or Aura configuration.
 
 ## Endpoints to verify
 
@@ -90,6 +118,6 @@ Never send the OpenAI key to the frontend or commit it. The model request is min
 | `GET /api/doctor/assigned-patients` | Patient IDs assigned to the current Doctor |
 | `GET /api/doctor/knowledge-graph` | Shared clinical concepts and relationships |
 | `GET /api/doctor/patients/<patient_id>/knowledge-graph` | Selected assigned patient's condition graph |
-| `POST /api/doctor/patients/<patient_id>/knowledge-graph/analysis` | Graph-grounded interpretation of the selected patient graph |
+| `POST /api/doctor/patients/<patient_id>/knowledge-graph/analysis` | Assignment-scoped Graph Analysis using server-derived CGM coverage; accepts only `contract_version`, never browser-supplied clinical signals |
 
 Backend unit tests mock Neo4j and Supabase. Passing CI validates the code paths and access checks but does not prove that live Aura credentials, seed data, Supabase assignments, or deployment environment variables are configured correctly.

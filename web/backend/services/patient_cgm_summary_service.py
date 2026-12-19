@@ -96,7 +96,7 @@ def _summarise_window(
     occupied_intervals = {
         min(
             _EXPECTED_SAMPLES - 1,
-            max(0, int((stamp - start).total_seconds() // _SAMPLE_INTERVAL.total_seconds())),
+            max(0, int(math.ceil((stamp - start).total_seconds() / _SAMPLE_INTERVAL.total_seconds())) - 1),
         )
         for stamp, _ in window_rows
     }

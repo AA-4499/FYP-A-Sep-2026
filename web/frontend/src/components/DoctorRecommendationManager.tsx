@@ -187,7 +187,13 @@ export function DoctorRecommendationManager({
       {showAdd && (
         <form ref={formRef} onSubmit={handleSave} className="rounded-xl border border-clinical-border bg-clinical-ground p-3 space-y-2.5" data-testid="doctor-recommendation-form">
           <div className="flex flex-wrap items-center justify-between gap-1.5 text-xs font-semibold text-clinical-ink">
-            <span>{editingId ? "Edit recommendation" : "New doctor recommendation"}</span>
+            <span>
+              {editingId
+                ? "Edit recommendation"
+                : draftSeed?.draftProvider === "openai"
+                ? "AI-generated draft — Doctor review required"
+                : "New doctor recommendation"}
+            </span>
             {!editingId && evidenceSourceRefs.length > 0 && (
               <span className="inline-flex items-center gap-1 rounded-full border border-teal-200 bg-teal-50 px-2 py-0.5 text-[10px] font-bold text-teal-800">
                 <BookOpen className="h-3 w-3" />
@@ -195,10 +201,15 @@ export function DoctorRecommendationManager({
               </span>
             )}
           </div>
+          {!editingId && draftSeed?.draftProvider === "openai" && (
+            <p className="rounded-lg border border-indigo-200 bg-indigo-50/70 px-2.5 py-2 text-[11px] leading-4 text-indigo-900" data-testid="ai-recommendation-review-notice">
+              AI-generated from reviewed Knowledge Graph evidence. Verify the clinical meaning and source references, edit as needed, and publish only after your review.
+            </p>
+          )}
           <input
             type="text"
             required
-            placeholder="Title (e.g. Reduce evening rice portion)"
+            placeholder="Title (e.g. Review glucose monitoring pattern)"
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             className="w-full rounded-lg border border-clinical-border bg-white px-2.5 py-1.5 text-xs"

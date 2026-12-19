@@ -86,9 +86,9 @@ The frontend must not send patient measurements, replacement glucose trajectorie
 | Supabase | Patient profile, assignments and saved prediction snapshots | Authoritative patient/prediction records |
 | What-If model | Numerical forecast and scenario comparison | Saved output remains in Supabase |
 | KG guardrail service | Deterministic mapping of a saved forecast to reviewed ontology evidence and documented limits | Request-time result only; not persisted |
-| Patient graph composer | `web/backend/services/knowledge_graph_service.py` | Extracts patient conditions/signals, matches clinical concepts and builds an ephemeral one-hop projection | Patient context is read from Supabase; no patient-specific Aura writes |
-| KG analysis/draft service | `web/backend/services/knowledge_graph_analysis_service.py` | Creates analysis context and a deterministic draft only from provenance-complete reviewed relationships and resolved references | Request-time result; no recommendation write by this service |
-| Recommendation manager | `web/frontend/src/components/DoctorRecommendationManager.tsx` and `web/frontend/src/lib/recommendationsApi.ts` | Doctor edits, publishes, approves, rejects and persists recommendation records | Supabase `patient_recommendations`; RLS/assignment policy still needs environment verification |
+| Patient graph composer | Extracts patient conditions/signals, matches clinical concepts and builds an ephemeral one-hop projection | Patient context is read from Supabase; no patient-specific Aura writes |
+| KG analysis/draft service | Creates analysis context and a deterministic draft only from provenance-complete reviewed relationships and resolved references | Request-time result; no recommendation write by this service |
+| Recommendation manager | Doctor edits, publishes, approves, rejects and persists recommendation records | Supabase `patient_recommendations`; RLS/assignment policy still needs environment verification |
 | Doctor UI | Selection, invocation and presentation of the guardrail result and evidence draft | Doctor-only actions; the What-If result itself does not approve evidence or publish recommendations |
 
 Only relationships with exact reviewed status, literature evidence type, Type 2 Diabetes scope, the supported schema version, a non-empty evidence note and resolvable bibliography references can support clinical alerts. Candidate, rejected, unknown or incomplete evidence is excluded. Do not bulk-promote candidate relationships.

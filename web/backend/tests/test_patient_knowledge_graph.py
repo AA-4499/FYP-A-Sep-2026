@@ -180,6 +180,32 @@ class PatientConditionApiTests(unittest.TestCase):
                 self.assertEqual(status, response.status_code)
                 self.assertIn('error', response.json)
 
+    def test_unassigned_doctor_cannot_retrieve_patient_graph(self):
+        url = '/api/doctor/patients/record-a/knowledge-graph'
+        with patch.object(
+            dashboard, 'get_doctor_assigned_patient_ids', return_value=[]
+        ) as assignments, patch.object(
+            dashboard, 'get_patient_knowledge_graph'
+        ) as service:
+            response = self.client.get(url, headers=headers())
+
+        self.assertEqual(403, response.status_code)
+        assignments.assert_called_once_with('kg-test-user', unittest.mock.ANY)
+        service.assert_not_called()
+
+    def test_doctor_graph_assignment_outage_fails_closed_before_graph_query(self):
+        url = '/api/doctor/patients/record-a/knowledge-graph'
+        with patch.object(
+            dashboard,
+            'get_doctor_assigned_patient_ids',
+            side_effect=dashboard.PatientAssignmentUnavailableError('private assignment detail'),
+        ), patch.object(dashboard, 'get_patient_knowledge_graph') as service:
+            response = self.client.get(url, headers=headers())
+
+        self.assertEqual(503, response.status_code)
+        self.assertNotIn('private assignment detail', response.get_data(as_text=True))
+        service.assert_not_called()
+
     def test_patient_can_request_own_graph(self):
         graph = {'patient_id': 'record-a', 'elements': {'nodes': [], 'edges': []}}
         with patch.object(dashboard, 'get_patient_knowledge_graph', return_value=graph) as service:

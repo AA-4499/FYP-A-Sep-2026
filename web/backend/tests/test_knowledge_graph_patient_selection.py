@@ -151,6 +151,11 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertEqual("Urgent", draft["priority"])
         self.assertIn("[20]", draft["rationale"])
         self.assertIn("[20]", draft["sourceRefs"])
+        self.assertNotIn(
+            "[17]",
+            draft["sourceRefs"],
+            "Draft citations must come from reviewed relationships, not concept-only metadata",
+        )
 
 
     def test_reviewed_status_without_complete_provenance_cannot_drive_analysis_or_draft(self):

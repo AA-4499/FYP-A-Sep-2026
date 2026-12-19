@@ -388,9 +388,7 @@ test('Graph Analysis bridges evidence and citations directly into DoctorRecommen
 
     const analysisReq = requests.find((r) => r.url.endsWith('/knowledge-graph/analysis'));
     assert.ok(analysisReq, 'Expected POST to /knowledge-graph/analysis');
-    assert.equal(analysisReq.body.signals.hba1c, 7.4);
-    assert.equal(analysisReq.body.signals.timeInRangePct, 68);
-    assert.equal(analysisReq.body.signals.timeBelowRangePct, 5);
+    assert.deepEqual(analysisReq.body, { contract_version: '1.0' }, 'Browser must not send clinical measurements to the analysis endpoint');
 
     const draftBtn = tree.root
       .findAllByType('button')
@@ -853,14 +851,6 @@ test('PatientKnowledgeGraphPanel keeps MedicalConcept nodes in Ontology filter, 
   const summary = panelMod.buildPatientMetricsSummary(unroundedPatient, unroundedPatient.id);
   const tirItem = summary.find((item) => item.label === 'Time in Range');
   assert.equal(tirItem?.value, '65.7%', 'Time in Range float should round cleanly to 1 decimal place');
-
-  const noCgmSignals = panelMod.buildPatientGlycemicSignals({
-    ...mockPatient,
-    timeInRangePct: 0,
-    cgmSummary: undefined,
-    cgmReadings: [],
-  });
-  assert.equal(noCgmSignals.timeInRangePct, undefined, 'Patients without CGM readings must not emit fabricated TIR signals');
 
   const neo4jPayload = {
     patient_id: mockPatient.id,

@@ -100,6 +100,47 @@ CREATE POLICY "Doctors manage assigned patient recommendations"
   USING (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()))
   WITH CHECK (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()));
 
+-- Explicit grants and restrictive guards keep future permissive policies from
+-- widening the intended patient/Doctor boundary. RLS policies combine permissive
+-- rules with OR, but every restrictive rule below must also pass.
+REVOKE ALL ON public.patient_recommendations FROM PUBLIC, anon;
+GRANT SELECT, INSERT, UPDATE, DELETE ON public.patient_recommendations TO authenticated;
+
+DROP POLICY IF EXISTS "Patient recommendations read boundary" ON public.patient_recommendations;
+CREATE POLICY "Patient recommendations read boundary"
+  ON public.patient_recommendations AS RESTRICTIVE FOR SELECT TO authenticated
+  USING (
+    public.current_account_active()
+    AND (
+      (public.current_patient_number() = patient_id AND status = 'approved')
+      OR public.is_assigned_to_patient(patient_id)
+      OR public.is_active_admin()
+    )
+  );
+
+DROP POLICY IF EXISTS "Patient recommendations insert boundary" ON public.patient_recommendations;
+CREATE POLICY "Patient recommendations insert boundary"
+  ON public.patient_recommendations AS RESTRICTIVE FOR INSERT TO authenticated
+  WITH CHECK (
+    public.current_account_active()
+    AND (
+      (public.current_patient_number() = patient_id AND source = 'auto_generated' AND status = 'pending_review')
+      OR public.is_assigned_to_patient(patient_id)
+      OR public.is_active_admin()
+    )
+  );
+
+DROP POLICY IF EXISTS "Patient recommendations update boundary" ON public.patient_recommendations;
+CREATE POLICY "Patient recommendations update boundary"
+  ON public.patient_recommendations AS RESTRICTIVE FOR UPDATE TO authenticated
+  USING (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()))
+  WITH CHECK (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()));
+
+DROP POLICY IF EXISTS "Patient recommendations delete boundary" ON public.patient_recommendations;
+CREATE POLICY "Patient recommendations delete boundary"
+  ON public.patient_recommendations AS RESTRICTIVE FOR DELETE TO authenticated
+  USING (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()));
+
 -- 3. Traditional Health Reports table + RLS
 CREATE TABLE IF NOT EXISTS public.patient_health_reports (
   id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

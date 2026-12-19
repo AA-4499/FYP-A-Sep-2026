@@ -392,8 +392,8 @@ test('Graph Analysis bridges evidence and citations directly into DoctorRecommen
 
     const draftBtn = tree.root
       .findAllByType('button')
-      .find((b) => hasText(b, 'Draft Recommendation from Evidence'));
-    assert.ok(draftBtn, 'Expected Draft Recommendation from Evidence button');
+      .find((b) => hasText(b, 'Draft from Verified KG Evidence'));
+    assert.ok(draftBtn, 'Expected Draft from Verified KG Evidence button');
 
     await act(async () => {
       draftBtn.props.onClick();

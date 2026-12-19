@@ -387,6 +387,90 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertIsNone(analysis_service._validated_ai_recommendation_draft(candidate, context))
 
 
+    def test_adequate_server_cgm_summary_overrides_legacy_patient_summary_tir(self):
+        patient_graph = {
+            "elements": {"nodes": [
+                {"data": {"id": "disease", "label": "Type 2 Diabetes", "kind": "Condition"}},
+            ], "edges": []},
+            "signals": {
+                "hba1c": 8.2,
+                "time_in_range_pct": 25.0,
+                "time_above_range_pct": 55.0,
+                "mean_glucose": 230.0,
+            },
+        }
+        cgm_summary = {
+            "status": "adequate_coverage",
+            "window_days": 14,
+            "observation_count": 1100,
+            "expected_observations": 1344,
+            "coverage_pct": 81.8,
+            "minimum_coverage_pct": 70.0,
+            "window_start": "2026-12-05T12:00:00+00:00",
+            "window_end": "2026-12-19T11:45:00+00:00",
+            "latest_age_days": 0.0,
+            "freshness": "recent",
+            "signals": {
+                "time_in_range_pct": 78.0,
+                "time_below_range_pct": 1.0,
+                "time_above_range_pct": 21.0,
+                "mean_glucose": 145.0,
+                "cv_pct": 29.0,
+            },
+            "limitations": [],
+        }
+
+        context = analysis_service._graph_context(
+            patient_graph, {"nodes": [], "edges": []}, {}, cgm_summary=cgm_summary
+        )
+        codes = {signal["code"] for signal in context["activeSignals"]}
+
+        self.assertIn("target_tir", codes)
+        self.assertNotIn("suboptimal_tir", codes)
+        self.assertNotIn("hyperglycemia_signal", codes)
+        self.assertIn("elevated_hba1c", codes)
+        self.assertEqual(81.8, context["cgmWindow"]["coveragePct"])
+        self.assertEqual("recent", context["cgmWindow"]["freshness"])
+
+    def test_inadequate_server_cgm_coverage_withholds_legacy_cgm_metrics(self):
+        patient_graph = {
+            "elements": {"nodes": [
+                {"data": {"id": "disease", "label": "Type 2 Diabetes", "kind": "Condition"}},
+            ], "edges": []},
+            "signals": {
+                "hba1c": 8.2,
+                "time_in_range_pct": 20.0,
+                "time_below_range_pct": 5.0,
+                "time_above_range_pct": 60.0,
+                "mean_glucose": 240.0,
+                "cv_pct": 48.0,
+                "hasHyperglycemia": True,
+            },
+        }
+        cgm_summary = {
+            "status": "insufficient_coverage",
+            "window_days": 14,
+            "observation_count": 800,
+            "expected_observations": 1344,
+            "coverage_pct": 59.5,
+            "minimum_coverage_pct": 70.0,
+            "window_start": "2026-12-07T12:00:00+00:00",
+            "window_end": "2026-12-19T11:45:00+00:00",
+            "latest_age_days": 0.0,
+            "freshness": "recent",
+            "signals": {},
+            "limitations": ["CGM coverage was below 70%; metrics withheld."],
+        }
+
+        context = analysis_service._graph_context(
+            patient_graph, {"nodes": [], "edges": []}, {}, cgm_summary=cgm_summary
+        )
+        codes = {signal["code"] for signal in context["activeSignals"]}
+
+        self.assertEqual({"elevated_hba1c"}, codes)
+        self.assertEqual({}, context["cgmWindow"]["signals"])
+        self.assertEqual("insufficient_coverage", context["cgmWindow"]["status"])
+
     def test_invalid_or_boolean_glycemic_signals_are_rejected_without_false_flags(self):
         signals = analysis_service.extract_glycemic_signals({
             "hba1c": True,

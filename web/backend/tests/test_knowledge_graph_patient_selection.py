@@ -553,6 +553,26 @@ class DoctorKnowledgeGraphApiTests(unittest.TestCase):
         self.assertEqual(200, response.status_code)
         self.assertEqual(payload, response.json)
 
+    def test_analysis_requires_contract_version_before_data_queries(self):
+        for body in ({}, {"contract_version": "2.0"}):
+            with patch.object(auth_module, "_decode_token", return_value={
+                "sub": "doctor-1", "app_metadata": {"role": "doctor"}
+            }), patch.object(dashboard, "get_doctor_assigned_patient_ids", return_value=["P-01"]), \
+                 patch.object(dashboard, "get_patient_cgm_summary") as cgm_summary, \
+                 patch.object(dashboard, "get_patient_knowledge_graph") as graph, \
+                 patch.object(dashboard, "analyze_patient_knowledge_graph") as analyse:
+                response = self.client.post(
+                    "/api/doctor/patients/P-01/knowledge-graph/analysis",
+                    json=body,
+                    headers=self.headers(),
+                )
+
+            self.assertEqual(400, response.status_code)
+            self.assertIn("contract_version", response.json["error"])
+            cgm_summary.assert_not_called()
+            graph.assert_not_called()
+            analyse.assert_not_called()
+
     def test_analysis_rejects_client_supplied_clinical_signals_before_data_queries(self):
         with patch.object(auth_module, "_decode_token", return_value={
             "sub": "doctor-1", "app_metadata": {"role": "doctor"}
@@ -615,7 +635,7 @@ class DoctorKnowledgeGraphApiTests(unittest.TestCase):
              patch.object(dashboard, "analyze_patient_knowledge_graph") as analyse:
             response = self.client.post(
                 "/api/doctor/patients/P-01/knowledge-graph/analysis",
-                json={},
+                json={"contract_version": "1.0"},
                 headers=self.headers(),
             )
 

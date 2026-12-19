@@ -1840,16 +1840,21 @@ export function PatientKnowledgeGraphPanel({
               </div>
             )}
 
-            {onDraftRecommendation && (
-              <button
-                type="button"
-                onClick={() => onDraftRecommendation(buildDraftFromAnalysis(patient, analysis))}
-                className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800 transition"
-              >
-                <FileSignature className="h-3.5 w-3.5" />
-                Draft Recommendation from Evidence
-              </button>
-            )}
+            {onDraftRecommendation && analysis.recommendationDraft?.sourceRefs?.length ? (
+              <div className="space-y-1.5">
+                <button
+                  type="button"
+                  onClick={() => onDraftRecommendation(buildDraftFromAnalysis(patient, analysis))}
+                  className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-xl bg-teal-700 px-3 py-2 text-xs font-bold text-white hover:bg-teal-800 transition"
+                >
+                  <FileSignature className="h-3.5 w-3.5" />
+                  Draft from Verified KG Evidence
+                </button>
+                <p className="text-[10px] leading-4 text-slate-400">
+                  Available only when a reviewed relationship and all of its bibliography references pass the evidence checks. Review and edit the draft before publishing it.
+                </p>
+              </div>
+            ) : null}
 
             <p className="flex items-start gap-1 text-[10px] leading-4 text-slate-400">
               <Info className="mt-0.5 h-3 w-3 shrink-0" />

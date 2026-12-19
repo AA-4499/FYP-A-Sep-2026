@@ -497,6 +497,15 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
       tx.query('select id, status from patient_recommendations where id=$1', [pendingId]));
     assert.deepEqual(approvedPatientRows.rows, [{ id: pendingId, status: 'approved' }]);
 
+    await adminCall("select admin_set_account_status($1, 'suspended') as data", [id(2)]);
+    const suspendedPatientRows = await asAccount(2, (tx) =>
+      tx.query('select id from patient_recommendations where id=$1', [pendingId]));
+    assert.equal(suspendedPatientRows.rows.length, 0, 'Suspended Patients cannot read even approved recommendations');
+    await adminCall("select admin_set_account_status($1, 'active') as data", [id(2)]);
+    const reactivatedPatientRows = await asAccount(2, (tx) =>
+      tx.query('select id from patient_recommendations where id=$1', [pendingId]));
+    assert.equal(reactivatedPatientRows.rows.length, 1, 'Reactivated Patients regain access to approved own recommendations');
+
     const otherPatientStillBlocked = await asAccount(3, (tx) =>
       tx.query('select id from patient_recommendations where id=$1', [pendingId]));
     assert.equal(otherPatientStillBlocked.rows.length, 0);

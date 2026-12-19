@@ -363,16 +363,30 @@ def get_patient_knowledge_graph(
     patient_id: str,
     patient_payload: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Build the selected patient's graph from an authoritative record and reusable concepts."""
+    """Build a patient graph from Supabase, with a minimal legacy UI fallback.
+
+    Supabase is authoritative. The browser fallback is retained for the Patient
+    workspace's legacy request helper, but accepts only a matching record ID and
+    the diabetes-condition label. Measurements, comorbidities and complications
+    supplied by the browser are never treated as recorded clinical data.
+    """
     patient_id = str(patient_id).strip()
     if not patient_id:
         raise PatientNotFoundError("A patient identifier is required.")
     patient = get_patient(patient_id)
     if not patient and patient_payload:
-        payload_id = patient_payload.get("id") or patient_payload.get("patientId") or patient_payload.get("patient_id")
-        if payload_id is not None and str(payload_id) != patient_id:
+        payload_id = (
+            patient_payload.get("id")
+            or patient_payload.get("patientId")
+            or patient_payload.get("patient_id")
+        )
+        if payload_id is None or str(payload_id) != patient_id:
             raise PatientNotFoundError("The patient payload does not match the requested patient identifier.")
-        patient = patient_payload
+        fallback_condition = patient_payload.get("condition")
+        patient = {
+            "id": patient_id,
+            "condition": fallback_condition if isinstance(fallback_condition, str) else None,
+        }
     if not patient:
         raise PatientNotFoundError(f"Patient '{patient_id}' was not found.")
 

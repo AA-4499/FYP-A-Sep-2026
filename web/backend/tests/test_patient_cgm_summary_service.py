@@ -16,6 +16,7 @@ from services import patient_cgm_summary_service as cgm_service
 
 
 NOW = datetime(2026, 12, 19, 12, 0, tzinfo=timezone.utc)
+_EXPECTED_SAMPLES_TEST = 14 * 24 * 4
 PATIENT_ID = "record-a"
 
 
@@ -71,6 +72,8 @@ class PatientCgmSummaryTests(unittest.TestCase):
 
         self.assertEqual("adequate_coverage", summary["status"])
         self.assertEqual(1344, summary["observation_count"])
+        self.assertEqual(1344, summary["active_intervals"])
+        self.assertEqual(1344, summary["expected_intervals"])
         self.assertEqual(100.0, summary["coverage_pct"])
         self.assertEqual("recent", summary["freshness"])
         self.assertIn("time_in_range_pct", summary["signals"])
@@ -130,8 +133,37 @@ class PatientCgmSummaryTests(unittest.TestCase):
         summary = cgm_service.get_patient_cgm_summary(PATIENT_ID, now=NOW)
 
         self.assertEqual("insufficient_coverage", summary["status"])
-        self.assertEqual(100.0, summary["coverage_pct"])
+        self.assertLess(summary["coverage_pct"], 70.0)
+        self.assertLess(summary["active_intervals"], summary["expected_intervals"])
         self.assertIn("complete 14-day window", " ".join(summary["limitations"]))
+        self.assertEqual({}, summary["signals"])
+
+    def test_dense_samples_inside_sparse_intervals_do_not_inflate_active_time(self):
+        rows = []
+        start = NOW - timedelta(days=14)
+        occupied_slots = [
+            round(index * (_EXPECTED_SAMPLES_TEST - 1) / 805)
+            for index in range(806)
+        ]
+        for slot in occupied_slots:
+            for minute in (0, 5, 10):
+                stamp = start + timedelta(minutes=15 * slot + minute)
+                rows.append({
+                    "id": len(rows) + 1,
+                    "Patient Number": PATIENT_ID,
+                    "Date": stamp.isoformat(),
+                    "CGM (mg / dl)": 120,
+                })
+        rows.sort(key=lambda row: (row["Date"], row["id"]), reverse=True)
+        self._mock_pages(rows)
+
+        summary = cgm_service.get_patient_cgm_summary(PATIENT_ID, now=NOW)
+
+        self.assertEqual(2418, summary["observation_count"])
+        self.assertEqual(806, summary["active_intervals"])
+        self.assertEqual(1344, summary["expected_intervals"])
+        self.assertEqual(60.0, summary["coverage_pct"])
+        self.assertEqual("insufficient_coverage", summary["status"])
         self.assertEqual({}, summary["signals"])
 
     def test_duplicate_timestamps_are_deduplicated_before_coverage_and_metrics(self):

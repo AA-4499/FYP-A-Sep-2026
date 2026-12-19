@@ -42,6 +42,35 @@ class AssignmentServiceTests(unittest.TestCase):
                 assignment_service.get_doctor_assigned_patient_ids("doctor-1", "caller-token")
 
 
+
+
+def _bibliography(refs):
+    return {
+        "references": [
+            {"ref": ref, "v1_usage": usage}
+            for ref, usage in refs
+        ]
+    }
+
+
+def _reviewed_edge(source, target, refs, **overrides):
+    edge = {
+        "source": source,
+        "target": target,
+        "sourceName": source.removeprefix("concept-").replace("-", " "),
+        "targetName": target.removeprefix("concept-").replace("-", " "),
+        "predicate": "ASSESSES",
+        "sourceRefs": refs,
+        "evidenceNote": "Reviewed literature supports this assessment relationship.",
+        "evidenceStatus": "reviewed",
+        "evidenceType": "literature",
+        "scope": "Type 2 Diabetes",
+        "schemaVersion": "t2dm-medical-kg-v1",
+    }
+    edge.update(overrides)
+    return edge
+
+
 class KnowledgeGraphAnalysisTests(unittest.TestCase):
     def test_candidate_relationships_are_excluded_from_analysis(self):
         patient_graph = {"elements": {"nodes": [
@@ -63,6 +92,7 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
             }],
         }
         with patch.object(analysis_service, "get_clinical_knowledge_graph", return_value=clinical_graph), \
+             patch.object(analysis_service, "get_clinical_knowledge_sources", return_value=_bibliography([("[17]", "used")])), \
              patch.dict(os.environ, {"KG_AI_PROVIDER": "rules"}, clear=False):
             result = analysis_service.analyze_patient_knowledge_graph(patient_graph)
         self.assertEqual("rules", result["provider"])
@@ -91,21 +121,21 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
                 {"id": "concept-gc", "name": "Glycaemic Control", "category": "Clinical Concept", "description": "Control", "sourceRefs": ["[20]"]},
             ],
             "edges": [
-                {
-                    "source": "concept-tir", "target": "concept-gc",
-                    "sourceName": "Time in Range", "targetName": "Glycaemic Control",
-                    "predicate": "ASSESSES", "sourceRefs": ["[20]", "[22]"],
-                    "evidenceNote": "TIR assesses glycemic control.", "evidenceStatus": "reviewed",
-                },
-                {
-                    "source": "concept-hba1c", "target": "concept-gc",
-                    "sourceName": "HbA1c", "targetName": "Glycaemic Control",
-                    "predicate": "ASSESSES", "sourceRefs": ["[9]", "[20]"],
-                    "evidenceNote": "HbA1c assesses glycemic control.", "evidenceStatus": "reviewed",
-                },
+                _reviewed_edge(
+                    "concept-tir", "concept-gc", ["[20]", "[22]"],
+                    sourceName="Time in Range", targetName="Glycaemic Control",
+                ),
+                _reviewed_edge(
+                    "concept-hba1c", "concept-gc", ["[9]", "[20]"],
+                    sourceName="HbA1c", targetName="Glycaemic Control",
+                ),
             ],
         }
         with patch.object(analysis_service, "get_clinical_knowledge_graph", return_value=clinical_graph), \
+             patch.object(analysis_service, "get_clinical_knowledge_sources", return_value=_bibliography([
+                 ("[9]", "used"), ("[10]", "used"), ("[17]", "used"),
+                 ("[20]", "used"), ("[22]", "used"),
+             ])), \
              patch.dict(os.environ, {"KG_AI_PROVIDER": "rules"}, clear=False):
             result = analysis_service.analyze_patient_knowledge_graph(
                 patient_graph,
@@ -120,6 +150,56 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertEqual("Urgent", draft["priority"])
         self.assertIn("[20]", draft["rationale"])
         self.assertIn("[20]", draft["sourceRefs"])
+
+
+    def test_reviewed_status_without_complete_provenance_cannot_drive_analysis_or_draft(self):
+        patient_graph = {"elements": {"nodes": [
+            {"data": {"id": "patient", "label": "Patient", "kind": "Patient"}},
+            {"data": {"id": "disease", "label": "Type 2 Diabetes", "kind": "Condition"}},
+        ], "edges": []}}
+        nodes = [
+            {"id": "concept-t2dm", "name": "Type 2 Diabetes", "category": "Disease",
+             "description": "T2D", "sourceRefs": ["[17]"]},
+            {"id": "concept-other", "name": "Diabetes", "category": "Disease",
+             "description": "Diabetes", "sourceRefs": ["[17]"]},
+        ]
+        base = _reviewed_edge("concept-t2dm", "concept-other", ["[17]"])
+        invalid_edges = [
+            {**base, "evidenceType": ""},
+            {**base, "scope": "Type 1 Diabetes"},
+            {**base, "schemaVersion": "legacy-v0"},
+            {**base, "evidenceNote": ""},
+            {**base, "sourceRefs": ["[999]"]},
+            {**base, "sourceRefs": ["[23]"]},
+        ]
+        with patch.object(
+            analysis_service, "get_clinical_knowledge_graph",
+            return_value={"nodes": nodes, "edges": invalid_edges},
+        ), patch.object(
+            analysis_service, "get_clinical_knowledge_sources",
+            return_value=_bibliography([("[17]", "used"), ("[23]", "not_used")]),
+        ), patch.dict(os.environ, {"KG_AI_PROVIDER": "rules"}, clear=False):
+            result = analysis_service.analyze_patient_knowledge_graph(patient_graph)
+
+        self.assertEqual(0, result["contextStats"]["reviewedRelationships"])
+        self.assertEqual(6, result["contextStats"]["incompleteReviewedRelationshipsExcluded"])
+        self.assertIsNone(result["recommendationDraft"])
+        self.assertFalse(any("Reviewed links:" in item for item in result["observations"]))
+        self.assertTrue(any("provenance" in item for item in result["observations"]))
+
+    def test_analysis_fails_closed_when_bibliography_cannot_be_verified(self):
+        patient_graph = {"elements": {"nodes": [
+            {"data": {"id": "disease", "label": "Type 2 Diabetes", "kind": "Condition"}},
+        ], "edges": []}}
+        with patch.object(
+            analysis_service, "get_clinical_knowledge_graph",
+            return_value={"nodes": [], "edges": []},
+        ), patch.object(
+            analysis_service, "get_clinical_knowledge_sources",
+            side_effect=OSError("private file detail"),
+        ):
+            with self.assertRaises(analysis_service.KnowledgeGraphAnalysisUnavailableError):
+                analysis_service.analyze_patient_knowledge_graph(patient_graph)
 
     def test_invalid_or_boolean_glycemic_signals_are_rejected_without_false_flags(self):
         signals = analysis_service.extract_glycemic_signals({

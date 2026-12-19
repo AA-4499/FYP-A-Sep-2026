@@ -52,13 +52,6 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     create function auth.uid() returns uuid language sql stable as $$
       select (auth.jwt()->>'sub')::uuid
     $$;
-    create schema storage;
-    create table storage.buckets (id text primary key, name text not null, public boolean not null default false);
-    create table storage.objects (id bigint generated always as identity primary key, bucket_id text, name text);
-    alter table storage.objects enable row level security;
-    create function storage.foldername(name text) returns text[] language sql immutable as $
-      select string_to_array(name, '/')
-    $;
     create table public.patient_summary (
       "Patient Number" text primary key,
       "Age (years)" integer,
@@ -97,8 +90,6 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
   await db.exec(sql('supabase_prediction_results'));
   // Supabase's default public-schema grants are simulated explicitly in PGlite.
   await db.exec('grant all on public.patient_recommendations to anon, authenticated');
-  await db.exec('grant all on storage.objects to anon, authenticated');
-  await db.exec('grant usage on schema storage to anon, authenticated');
 
   // Supabase default privileges grant the client roles access to public tables;
   // ACLs still gate execution because RLS policies decide which rows are visible.

@@ -198,6 +198,19 @@ _SIGNAL_CONCEPTS: Dict[str, Tuple[str, ...]] = {
 }
 
 
+def _patient_clinical_concept_names(
+    conditions: List[Dict[str, str]],
+    signals: Optional[Mapping[str, Any]] = None,
+) -> List[str]:
+    """Return only the concepts required to compose this patient's graph."""
+    names = {condition["name"] for condition in conditions if condition.get("name")}
+    if isinstance(signals, Mapping):
+        for signal_key, concept_names in _SIGNAL_CONCEPTS.items():
+            if signals.get(signal_key) is not None:
+                names.update(concept_names)
+    return sorted(names, key=lambda name: name.casefold())
+
+
 def _compose_patient_graph(
     patient_id: str,
     conditions: List[Dict[str, str]],
@@ -364,16 +377,19 @@ def get_patient_knowledge_graph(
         raise PatientNotFoundError(f"Patient '{patient_id}' was not found.")
 
     conditions = extract_patient_conditions(patient)
+    signals = extract_patient_signals(patient)
+    concept_names = _patient_clinical_concept_names(conditions, signals)
     try:
         from .clinical_knowledge_graph_service import get_clinical_knowledge_graph
-        clinical_graph = get_clinical_knowledge_graph()
+        # Ask Aura only for the matched concepts and their one-hop relationships.
+        # Global ontology/analysis callers retain the full-graph read contract.
+        clinical_graph = get_clinical_knowledge_graph(concept_names=concept_names)
     except Exception as exc:
         logger.warning("Could not read Aura concepts while composing patient KG: %s", type(exc).__name__)
         # Recorded patient conditions remain readable while the shared concept
         # store is unavailable; the Clinical Concepts/Analysis tabs show errors.
         clinical_graph = {"nodes": [], "edges": []}
 
-    signals = extract_patient_signals(patient)
     result = _compose_patient_graph(patient_id, conditions, clinical_graph, signals=signals)
     try:
         from .prediction_history_kg_service import build_prediction_history_shap_elements

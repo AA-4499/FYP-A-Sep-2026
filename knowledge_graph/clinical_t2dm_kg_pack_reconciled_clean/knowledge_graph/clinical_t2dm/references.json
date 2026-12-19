@@ -171,7 +171,8 @@
       "doi": "10.1007/s10654-017-0246-y",
       "url": "https://doi.org/10.1007/s10654-017-0246-y",
       "kind": "systematic review and meta-analysis",
-      "v1_usage": "used"
+      "v1_usage": "catalogued_not_mapped_in_v1",
+      "note": "Retained in the wider project bibliography but not mapped to any v1 relationship. The review concerns population-level associations between food groups and risk of developing Type 2 diabetes; it is not evidence for an individualized meal recommendation. Do not attach this source to an edge without reviewing the exact claim and obtaining team approval."
     },
     {
       "ref": "[15]",
@@ -254,12 +255,13 @@
       "authors": "World Health Organization",
       "title": "Obesity and overweight",
       "publication": "WHO fact sheet",
-      "year": 2025,
-      "details": "Accessed 2026-09-20 per project bibliography",
+      "year": 2026,
+      "details": "WHO fact sheet; updated 7 October 2026; accessed 19 December 2026",
       "doi": null,
       "url": "https://www.who.int/news-room/fact-sheets/detail/obesity-and-overweight",
       "kind": "authoritative health reference",
-      "v1_usage": "used"
+      "v1_usage": "used",
+      "note": "Online WHO fact sheet; no DOI is assigned. The live fact sheet describes BMI-based adult overweight/obesity categories and states that age-specific references apply to children. This source supports the BMI screening/classification edge, not a claim that BMI directly measures adiposity. Recheck the page on each formal bibliography revision."
     },
     {
       "ref": "[22]",

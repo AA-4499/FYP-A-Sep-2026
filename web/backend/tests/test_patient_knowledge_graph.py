@@ -122,11 +122,25 @@ class PatientConditionServiceTests(unittest.TestCase):
             for node in graph['elements']['nodes']
             if node['data'].get('kind') == 'Condition'
         }
-        self.assertEqual({'Type 2 Diabetes'}, condition_labels)
+        self.assertEqual({'Type 2 Diabetes (unverified)'}, condition_labels)
         self.assertNotIn('HbA1c', labels)
         self.assertNotIn('Hypertension', labels)
         self.assertNotIn('signals', graph, 'Browser-supplied measurements are not graph signals')
-        self.assertEqual(['Type 2 Diabetes'], clinical_graph.call_args.kwargs['concept_names'])
+        self.assertEqual(0, graph['stats']['matched_concept_count'])
+        self.assertIn('unverified', graph['stats']['graph_scope'].lower())
+        fallback_conditions = [
+            node['data'] for node in graph['elements']['nodes']
+            if node['data'].get('kind') == 'Condition'
+        ]
+        self.assertEqual(1, len(fallback_conditions))
+        self.assertEqual('Patient workspace fallback (unverified)', fallback_conditions[0]['source'])
+        self.assertEqual('unverified_fallback', fallback_conditions[0]['evidenceStatus'])
+        self.assertTrue(all(
+            edge['data'].get('evidenceStatus') == 'unverified_fallback'
+            for edge in graph['elements']['edges']
+            if edge['data'].get('target', '').startswith('diabetes_type::')
+        ))
+        clinical_graph.assert_not_called()
 
     def test_patient_graph_composes_conditions_without_persisting_patient_nodes(self):
         patient = {'recorded_fields': {

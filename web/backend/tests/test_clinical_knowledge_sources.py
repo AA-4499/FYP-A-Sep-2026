@@ -1,6 +1,8 @@
 """Tests for the read-only clinical KG bibliography service and Doctor endpoint."""
 from __future__ import annotations
 
+import csv
+import json
 import os
 import sys
 import tempfile
@@ -47,6 +49,66 @@ class ClinicalKnowledgeSourcesServiceTests(unittest.TestCase):
         self.assertEqual("[1]", result["references"][0]["ref"])
         self.assertTrue(result["references"][0]["title"])
         self.assertTrue(result["references"][0]["url"].startswith("https://"))
+
+    def test_t2dm_evidence_matrix_and_bibliography_are_structurally_consistent(self):
+        package = (
+            ROOT / "knowledge_graph" / "clinical_t2dm_kg_pack_reconciled_clean"
+            / "knowledge_graph" / "clinical_t2dm"
+        )
+        references = json.loads((package / "references.json").read_text(encoding="utf-8-sig"))
+        concepts = json.loads((package / "concept_catalog.json").read_text(encoding="utf-8-sig"))
+        relationships = json.loads((package / "relationship_catalog.json").read_text(encoding="utf-8-sig"))
+        with (package / "relationship_evidence_matrix.csv").open(encoding="utf-8-sig", newline="") as handle:
+            matrix = list(csv.DictReader(handle))
+
+        bibliography = {entry["ref"]: entry for entry in references["references"]}
+        reference_ids = set(bibliography)
+        concept_names = {entry["name"] for entry in concepts["concepts"]}
+        catalog = relationships["relationships"]
+
+        self.assertEqual("t2dm-medical-kg-v1", concepts["schemaVersion"])
+        self.assertEqual(concepts["schemaVersion"], relationships["schemaVersion"])
+        self.assertEqual(29, len(bibliography))
+        self.assertEqual(37, len(concept_names))
+        self.assertEqual(42, len(matrix))
+        self.assertEqual(42, len(catalog))
+
+        def triple(item):
+            return (
+                str(item.get("from") or "").strip(),
+                str(item.get("relationship") or "").strip(),
+                str(item.get("to") or "").strip(),
+            )
+
+        matrix_triples = [triple(row) for row in matrix]
+        catalog_triples = [triple(row) for row in catalog]
+        self.assertEqual(len(matrix_triples), len(set(matrix_triples)), "Relationship triples must be unique")
+        self.assertCountEqual(matrix_triples, catalog_triples, "Review matrix and seed catalogue must describe the same 42 relationships")
+
+        attached_refs = set()
+        for row in matrix:
+            self.assertEqual("candidate_for_review", row["reviewStatus"])
+            self.assertTrue(row["evidenceNote"].strip())
+            source_refs = [part.strip() for part in row["sourceRefs"].split(";") if part.strip()]
+            self.assertTrue(source_refs, f"{triple(row)} must retain at least one source")
+            self.assertEqual(len(source_refs), len(set(source_refs)), f"{triple(row)} contains duplicate source IDs")
+            for source_ref in source_refs:
+                self.assertIn(source_ref, reference_ids, f"{triple(row)} points to missing {source_ref}")
+                self.assertEqual("used", bibliography[source_ref]["v1_usage"], f"Mapped {source_ref} must be marked used")
+                attached_refs.add(source_ref)
+            self.assertIn(row["from"], concept_names)
+            self.assertIn(row["to"], concept_names)
+
+        used_refs = {
+            entry["ref"] for entry in references["references"]
+            if entry.get("v1_usage") == "used"
+        }
+        self.assertEqual(used_refs, attached_refs, "Every bibliography entry marked used must be mapped, and every mapped source must be used")
+        self.assertNotIn("[8]", attached_refs, "Type 1 CGM review must not support the Type 2-only graph")
+        self.assertNotIn("[16]", attached_refs, "Type 1 diabetes review must not support the Type 2-only graph")
+        self.assertEqual("catalogued_not_mapped_in_v1", bibliography["[14]"]["v1_usage"])
+        self.assertIsNone(bibliography["[21]"].get("doi"), "WHO fact sheet is an online source without a DOI")
+        self.assertTrue(bibliography["[21]"].get("url", "").startswith("https://"))
 
     def test_duplicate_reference_ids_are_rejected(self):
         payload = {

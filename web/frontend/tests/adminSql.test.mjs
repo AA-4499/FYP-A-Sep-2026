@@ -419,18 +419,24 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
       assert.equal(context.assigned, false);
       assert.equal(context.active_admin, false);
       try {
-        const result = await tx.query(
+        // No RETURNING clause: pending rows must not be selectable by the Patient.
+        await tx.query(
           `insert into patient_recommendations
             (patient_id, title, patient_message, source, status, created_by)
-           values ($1, 'Auto suggestion', 'Review this pattern with your care team.', 'auto_generated', 'pending_review', auth.uid())
-           returning id`,
+           values ($1, 'Auto suggestion', 'Review this pattern with your care team.', 'auto_generated', 'pending_review', auth.uid())`,
           ['PT-000001'],
         );
-        return result.rows[0].id;
       } catch (error) {
         throw new Error(`Patient auto-generated insert rejected (session context ${JSON.stringify(context)}): ${error.message}`);
       }
     });
+    // Read the seeded row as the isolated database owner; never grant the Patient
+    // a read path to pending rows simply to obtain its test UUID.
+    const pendingId = (await db.query(
+      `select id from patient_recommendations
+       where patient_id='PT-000001' and title='Auto suggestion' and status='pending_review'`,
+    )).rows[0]?.id;
+    assert.ok(pendingId, 'Patient auto-generated pending insert should create a test row');
 
     await assert.rejects(
       asAnon((tx) => tx.query('select id from patient_recommendations')),

@@ -133,8 +133,14 @@ class PatientConditionServiceTests(unittest.TestCase):
             }],
         }
         with patch.object(kg, 'get_patient', return_value=patient), \
-             patch('services.clinical_knowledge_graph_service.get_clinical_knowledge_graph', return_value=concepts):
+             patch('services.clinical_knowledge_graph_service.get_clinical_knowledge_graph', return_value=concepts) as clinical_graph:
             graph = kg.get_patient_knowledge_graph('record-a')
+        requested_concepts = set(clinical_graph.call_args.kwargs['concept_names'])
+        self.assertEqual(
+            {'Type 2 Diabetes', 'HbA1c', 'Fasting Plasma Glucose', 'BMI'},
+            requested_concepts,
+            'Patient Aura reads should be scoped to conditions and present numeric signals',
+        )
         node_ids = {node['data'].get('id') for node in graph['elements']['nodes']}
         self.assertEqual(1, graph['stats']['condition_count'])
         self.assertIn('concept-hba1c', node_ids)

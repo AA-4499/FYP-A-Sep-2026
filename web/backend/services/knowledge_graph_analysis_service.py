@@ -384,11 +384,47 @@ def _has_reviewed_provenance(
     return len(_verified_source_refs(source_refs, references)) == len(source_refs)
 
 
+_CGM_DERIVED_SIGNAL_KEYS = {
+    "time_in_range_pct", "timeInRangePct", "tir",
+    "time_below_range_pct", "timeBelowRangePct", "tbr",
+    "time_above_range_pct", "timeAboveRangePct", "tar",
+    "mean_glucose", "meanGlucose", "cv_pct", "cvPct",
+    "hasHypoglycemia", "hasHyperglycemia",
+}
+
+
+def _cgm_window_context(summary: Optional[Mapping[str, Any]]) -> Optional[Dict[str, Any]]:
+    if not isinstance(summary, Mapping):
+        return None
+    raw_signals = summary.get("signals")
+    signals = {}
+    if summary.get("status") == "adequate_coverage" and isinstance(raw_signals, Mapping):
+        signals = {
+            str(key): value for key, value in raw_signals.items()
+            if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value))
+        }
+    return {
+        "status": str(summary.get("status") or "unknown"),
+        "windowDays": int(summary.get("window_days") or 14),
+        "observationCount": int(summary.get("observation_count") or 0),
+        "expectedObservations": int(summary.get("expected_observations") or 0),
+        "coveragePct": _finite_float(summary, ("coverage_pct",)),
+        "minimumCoveragePct": _finite_float(summary, ("minimum_coverage_pct",)),
+        "windowStart": summary.get("window_start"),
+        "windowEnd": summary.get("window_end"),
+        "latestAgeDays": _finite_float(summary, ("latest_age_days",)),
+        "freshness": str(summary.get("freshness") or "unknown"),
+        "signals": signals,
+        "limitations": _string_list(summary.get("limitations"), limit=6),
+    }
+
+
 def _graph_context(
     patient_graph: Mapping[str, Any],
     clinical_graph: Mapping[str, Any],
     references: Mapping[str, Mapping[str, Any]],
     patient_signals: Optional[Mapping[str, Any]] = None,
+    cgm_summary: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     elements = patient_graph.get("elements") or {}
     nodes = elements.get("nodes") or []
@@ -401,11 +437,24 @@ def _graph_context(
         if name and name not in conditions:
             conditions.append(name)
 
-    merged_signals = _merge_signals(
-        patient_graph.get("signals") if isinstance(patient_graph, Mapping) else None,
-        patient_signals,
-    )
+    graph_signals = patient_graph.get("signals") if isinstance(patient_graph, Mapping) else None
+    if cgm_summary is not None:
+        # Patient-summary rows may contain legacy TIR fields without verified
+        # sensor coverage. Use only the server-derived 14-day CGM window for
+        # CGM metrics, and withhold them when coverage is inadequate.
+        graph_signals = dict(graph_signals) if isinstance(graph_signals, Mapping) else {}
+        for key in _CGM_DERIVED_SIGNAL_KEYS:
+            graph_signals.pop(key, None)
+        cgm_signals = cgm_summary.get("signals") if (
+            cgm_summary.get("status") == "adequate_coverage"
+            and isinstance(cgm_summary.get("signals"), Mapping)
+        ) else {}
+    else:
+        cgm_signals = patient_signals
+
+    merged_signals = _merge_signals(graph_signals, cgm_signals)
     active_signals = extract_glycemic_signals(merged_signals)
+    cgm_window = _cgm_window_context(cgm_summary)
 
     concepts = clinical_graph.get("nodes") or []
     by_key: Dict[str, Mapping[str, Any]] = {}
@@ -557,6 +606,7 @@ def _graph_context(
         "matchedConceptCount": len(matched),
         "reviewedRelationshipCount": len(reviewed_context),
         "sharedConceptCount": len(concepts),
+        "cgmWindow": cgm_window,
     }
 
 
@@ -633,6 +683,21 @@ def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         )
     if not shared_count:
         observations.append("The shared graph has zero clinical concepts available.")
+    cgm_window = context.get("cgmWindow")
+    if isinstance(cgm_window, Mapping):
+        if cgm_window.get("status") == "adequate_coverage":
+            description = (
+                f"Server-verified CGM summary covers {cgm_window.get('windowDays')} days "
+                f"with {cgm_window.get('coveragePct')}% coverage, ending {cgm_window.get('windowEnd')}."
+            )
+            if cgm_window.get("freshness") == "stale":
+                description += " This is historical context, not a current glucose status."
+            observations.append(description)
+        else:
+            observations.append(
+                "CGM-derived metrics were withheld because the server-side record did not meet "
+                "the required 14-day span and 70% coverage criteria."
+            )
 
     return {
         "provider": "rules",
@@ -654,6 +719,7 @@ def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
             "incompleteReviewedRelationshipsExcluded": int(context.get("incompleteReviewedRelationshipCount") or 0),
             "sharedConceptsAvailable": shared_count,
         },
+        "recordedCgmWindow": cgm_window,
         "safetyNote": "Graph interpretation supports clinician review. It does not diagnose a condition or prescribe treatment.",
     }
 
@@ -673,6 +739,9 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "or claim causation. Do not state that a forecast or a single measurement proves an outcome. "
         "Only use relationships explicitly marked reviewed in the supplied context. "
         "Unreviewed candidate relationships are excluded and must never be treated as evidence. "
+        "The cgmWindow metadata is server-derived. Use its numeric signals only when status is adequate_coverage. "
+        "A stale window is historical context and must never be described as current. If coverage is inadequate, "
+        "do not infer Time in Range, Time Below Range, Time Above Range or glucose variability from missing data. "
         "Create a conservative patient-facing recommendation draft only when at least one reviewed relationship "
         "and its bibliography references are present. The draft is for a Doctor to review and edit; it must not "
         "be presented as approved or published. Keep it focused on monitoring, nutrition, activity or lifestyle "
@@ -777,6 +846,7 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "recommendationDraft": recommendation_draft,
         "recommendationDraftStatus": draft_status,
         "recommendationDraftProvider": "openai" if recommendation_draft else None,
+        "recordedCgmWindow": context.get("cgmWindow"),
         "contextStats": {
             "recordedConditions": int(context.get("conditionNodeCount") or 0),
             "activeSignals": int(context.get("activeSignalCount") or 0),
@@ -794,8 +864,9 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
 def analyze_patient_knowledge_graph(
     patient_graph: Mapping[str, Any],
     patient_signals: Optional[Mapping[str, Any]] = None,
+    cgm_summary: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Read the clinical graph and analyse reviewed relationship evidence alongside patient glycemic signals."""
+    """Analyse reviewed KG evidence using authoritative patient and coverage-gated CGM signals."""
     try:
         clinical_graph = get_clinical_knowledge_graph()
     except Exception:
@@ -819,7 +890,11 @@ def analyze_patient_knowledge_graph(
             "The checked-in clinical bibliography contains no usable references. No evidence-grounded analysis was produced."
         )
     context = _graph_context(
-        patient_graph, clinical_graph, references, patient_signals=patient_signals
+        patient_graph,
+        clinical_graph,
+        references,
+        patient_signals=patient_signals,
+        cgm_summary=cgm_summary,
     )
     provider = os.getenv("KG_AI_PROVIDER", "rules").strip().casefold()
     if provider == "openai":

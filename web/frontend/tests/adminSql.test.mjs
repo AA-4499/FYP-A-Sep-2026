@@ -9,6 +9,7 @@ const registration = sql('supabase_patient_registration');
 const provisioning = sql('supabase_patient_auto_provision');
 const dashboard = sql('supabase_patient_dashboard');
 const admin = sql('supabase_admin_workspace');
+const workflows = sql('supabase_phase2_workflows');
 const id = (n) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 // PGlite decodes json/jsonb columns to JS values; be tolerant of string decoding.
@@ -44,6 +45,13 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     create function auth.uid() returns uuid language sql stable as $$
       select (auth.jwt()->>'sub')::uuid
     $$;
+    create schema storage;
+    create table storage.buckets (id text primary key, name text not null, public boolean not null default false);
+    create table storage.objects (id bigint generated always as identity primary key, bucket_id text, name text);
+    alter table storage.objects enable row level security;
+    create function storage.foldername(name text) returns text[] language sql immutable as $
+      select string_to_array(name, '/')
+    $;
     create table public.patient_summary (
       "Patient Number" text primary key,
       "Age (years)" integer,
@@ -52,12 +60,15 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
       "BMI (kg/m²)" numeric,
       "Weight (kg)" numeric,
       "Type of Diabetes" text,
+      "Hypoglycemic Agents" text,
+      "Comorbidities" text,
       created_at timestamptz not null default now()
     );
     create table public.patient_detail (
       id bigint generated always as identity primary key,
       "Patient Number" text references patient_summary("Patient Number"),
-      "Date" timestamptz, "CGM (mg / dl)" numeric, "CBG (mg / dl)" numeric
+      "Date" timestamptz, "CGM (mg / dl)" numeric, "CBG (mg / dl)" numeric,
+      "Dietary intake" text, "Insulin dose - s.c." text
     );
     -- Deliberately permissive older policies must not bypass the new boundaries.
     grant all on patient_summary, patient_detail to anon, authenticated;
@@ -72,8 +83,13 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
   await db.exec(dashboard);
   await db.exec(admin);
   await db.exec(admin);
+  await db.exec(workflows);
   await db.exec(sql('supabase_prediction_results'));
   await db.exec(sql('supabase_prediction_results'));
+  // Supabase's default public-schema grants are simulated explicitly in PGlite.
+  await db.exec('grant all on public.patient_recommendations to anon, authenticated');
+  await db.exec('grant all on storage.objects to anon, authenticated');
+  await db.exec('grant usage on schema storage to anon, authenticated');
 
   // Supabase default privileges grant the client roles access to public tables;
   // ACLs still gate execution because RLS policies decide which rows are visible.

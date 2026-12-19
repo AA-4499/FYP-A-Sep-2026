@@ -5,6 +5,8 @@
 **Scope:** Repository evidence package only; live Aura state is not verified by this document.  
 **Gate:** Every relationship remains `candidate_for_review` until the authorised reviewer/curator process accepts it.
 
+**Structural audit:** [T2DM source-registry structural audit](./wp1-source-registry-structural-audit.md) documents matrix/catalogue parity, bibliography usage metadata, publisher spot-checks and remaining full-text review steps.
+
 ## 1. Audit result
 
 | Check | Result |
@@ -16,7 +18,7 @@
 | Attached reference IDs missing from `references.json` | 0 |
 | Duplicate source/relationship/target triples | 0 |
 | Bibliography entries marked `used` but not cited by these rows | 0 |
-| Bibliography entries catalogued but not mapped in v1 | 1 — `[14]` |
+| Bibliography entries catalogued but not mapped in v1 | 3 — `[5]`, `[8]`, `[14]` |
 
 All 25 reference IDs used in the matrix resolve in the checked-in bibliography. Reference `[14]` is retained in the wider bibliography but is now correctly marked `catalogued_not_mapped_in_v1`; it is not attached to any of the 42 relationships. Its systematic review concerns population-level food-group associations with incident Type 2 diabetes, not an individualized diet recommendation. Do not add it to an edge without reviewing the exact claim and obtaining team approval.
 

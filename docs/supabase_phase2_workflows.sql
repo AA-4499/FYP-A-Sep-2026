@@ -87,14 +87,14 @@ ALTER TABLE public.patient_recommendations ENABLE ROW LEVEL SECURITY;
 DROP POLICY IF EXISTS "Patients read approved own recommendations" ON public.patient_recommendations;
 CREATE POLICY "Patients read approved own recommendations"
   ON public.patient_recommendations FOR SELECT TO authenticated
-  USING (public.current_account_active() AND public.current_patient_number() = patient_id AND status = 'approved');
+  USING ((select public.current_account_active()) AND (select public.current_patient_number()) = patient_id AND status = 'approved');
 
 DROP POLICY IF EXISTS "Patients enqueue auto-generated pending recommendations" ON public.patient_recommendations;
 CREATE POLICY "Patients enqueue auto-generated pending recommendations"
   ON public.patient_recommendations FOR INSERT TO authenticated
   WITH CHECK (
-    public.current_account_active()
-    AND public.current_patient_number() = patient_id
+    (select public.current_account_active())
+    AND (select public.current_patient_number()) = patient_id
     AND source = 'auto_generated'
     AND status = 'pending_review'
   );
@@ -102,8 +102,8 @@ CREATE POLICY "Patients enqueue auto-generated pending recommendations"
 DROP POLICY IF EXISTS "Doctors manage assigned patient recommendations" ON public.patient_recommendations;
 CREATE POLICY "Doctors manage assigned patient recommendations"
   ON public.patient_recommendations FOR ALL TO authenticated
-  USING (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()))
-  WITH CHECK (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()));
+  USING ((select public.current_account_active()) AND (public.is_assigned_to_patient(patient_id) OR (select public.is_active_admin())))
+  WITH CHECK ((select public.current_account_active()) AND (public.is_assigned_to_patient(patient_id) OR (select public.is_active_admin())));
 
 -- Explicit grants and restrictive guards keep future permissive policies from
 -- widening the intended patient/Doctor boundary. RLS policies combine permissive
@@ -115,11 +115,11 @@ DROP POLICY IF EXISTS "Patient recommendations read boundary" ON public.patient_
 CREATE POLICY "Patient recommendations read boundary"
   ON public.patient_recommendations AS RESTRICTIVE FOR SELECT TO authenticated
   USING (
-    public.current_account_active()
+    (select public.current_account_active())
     AND (
-      (public.current_patient_number() = patient_id AND status = 'approved')
+      ((select public.current_patient_number()) = patient_id AND status = 'approved')
       OR public.is_assigned_to_patient(patient_id)
-      OR public.is_active_admin()
+      OR (select public.is_active_admin())
     )
   );
 
@@ -127,24 +127,24 @@ DROP POLICY IF EXISTS "Patient recommendations insert boundary" ON public.patien
 CREATE POLICY "Patient recommendations insert boundary"
   ON public.patient_recommendations AS RESTRICTIVE FOR INSERT TO authenticated
   WITH CHECK (
-    public.current_account_active()
+    (select public.current_account_active())
     AND (
-      (public.current_patient_number() = patient_id AND source = 'auto_generated' AND status = 'pending_review')
+      ((select public.current_patient_number()) = patient_id AND source = 'auto_generated' AND status = 'pending_review')
       OR public.is_assigned_to_patient(patient_id)
-      OR public.is_active_admin()
+      OR (select public.is_active_admin())
     )
   );
 
 DROP POLICY IF EXISTS "Patient recommendations update boundary" ON public.patient_recommendations;
 CREATE POLICY "Patient recommendations update boundary"
   ON public.patient_recommendations AS RESTRICTIVE FOR UPDATE TO authenticated
-  USING (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()))
-  WITH CHECK (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()));
+  USING ((select public.current_account_active()) AND (public.is_assigned_to_patient(patient_id) OR (select public.is_active_admin())))
+  WITH CHECK ((select public.current_account_active()) AND (public.is_assigned_to_patient(patient_id) OR (select public.is_active_admin())));
 
 DROP POLICY IF EXISTS "Patient recommendations delete boundary" ON public.patient_recommendations;
 CREATE POLICY "Patient recommendations delete boundary"
   ON public.patient_recommendations AS RESTRICTIVE FOR DELETE TO authenticated
-  USING (public.current_account_active() AND (public.is_assigned_to_patient(patient_id) OR public.is_active_admin()));
+  USING ((select public.current_account_active()) AND (public.is_assigned_to_patient(patient_id) OR (select public.is_active_admin())));
 
 -- 3. Traditional Health Reports table + RLS
 CREATE TABLE IF NOT EXISTS public.patient_health_reports (

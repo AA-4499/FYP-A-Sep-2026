@@ -116,7 +116,8 @@ export interface PatientCgmWindowSummary {
   status: "adequate_coverage" | "insufficient_coverage" | "no_data" | string;
   windowDays: number;
   observationCount: number;
-  expectedObservations: number;
+  activeIntervals: number;
+  expectedIntervals: number;
   coveragePct: number | null;
   minimumCoveragePct: number | null;
   windowStart: string | null;

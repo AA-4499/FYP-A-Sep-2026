@@ -18,8 +18,9 @@ export async function loadPatientKnowledgeGraph(patient: Patient, signal?: Abort
       Accept: 'application/json',
       'Content-Type': 'application/json',
     },
-    // The backend derives conditions from its authorised record. This minimal
-    // fallback is used only when the backend cannot resolve that record.
+    // The backend derives clinical context from Supabase when the record exists.
+    // If it does not, this condition label is displayed only as unverified fallback
+    // context: the backend discards measurements and does not query Aura from it.
     body: JSON.stringify({ patient: { id: patient.id, condition: patient.condition } }),
   });
   if (!response.ok || !response.headers.get('content-type')?.includes('application/json')) return null;

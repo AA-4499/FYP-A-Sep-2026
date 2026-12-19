@@ -87,7 +87,7 @@ class PatientSubgraphReadTests(unittest.TestCase):
         result = kg._read_patient_subgraph(tx, ["Type 2 Diabetes"])
         self.assertEqual(1, result["stats"]["candidateEdges"])
         self.assertEqual("candidate_for_review", result["edges"][0]["evidenceStatus"])
-        self.assertEqual("", result["edges"][0]["evidenceType"])
+        self.assertEqual("literature", result["edges"][0]["evidenceType"])
 
     def test_unmatched_concepts_do_not_issue_relationship_query(self):
         tx = Mock()

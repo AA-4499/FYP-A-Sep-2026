@@ -55,6 +55,7 @@ from services.knowledge_graph_analysis_service import (
     KnowledgeGraphAnalysisUnavailableError,
     analyze_patient_knowledge_graph,
 )
+from services.patient_cgm_summary_service import get_patient_cgm_summary
 from services.clinical_knowledge_sources_service import (
     ClinicalKnowledgeSourcesUnavailableError,
     get_clinical_knowledge_sources,
@@ -551,30 +552,43 @@ def doctor_patient_knowledge_graph(patient_id: str):
 @app.route("/api/doctor/patients/<patient_id>/knowledge-graph/analysis", methods=["POST"])
 @require_auth(frozenset({"doctor"}))
 def doctor_patient_knowledge_graph_analysis(patient_id: str):
-    """Interpret the selected patient's knowledge graph using reviewed graph evidence."""
+    """Interpret the selected patient's graph using server-verified clinical and CGM data."""
     denial = _verify_doctor_patient_assignment(patient_id)
     if denial is not None:
         return denial
     payload = request.get_json(silent=True)
     if payload is not None and not isinstance(payload, dict):
         return jsonify({"error": "Provide a JSON object."}), 400
-    raw_signals = (payload or {}).get("signals")
-    if raw_signals is not None and not isinstance(raw_signals, dict):
-        return jsonify({"error": "Optional signals field must be a JSON object."}), 400
+    payload = payload or {}
+    if "signals" in payload:
+        return jsonify({
+            "error": "Client-supplied clinical signals are not accepted. The API derives measurements from the assigned patient's Supabase record."
+        }), 400
+    if set(payload) - {"contract_version"}:
+        return jsonify({"error": "The analysis request contains unsupported fields."}), 400
+    if payload.get("contract_version") not in (None, "1.0"):
+        return jsonify({"error": "Unsupported analysis contract version."}), 400
     try:
+        # Read authoritative CGM rows only after Doctor role and assignment checks.
+        # The summary contains aggregate metrics, never raw sensor observations.
+        cgm_summary = get_patient_cgm_summary(patient_id)
         graph = get_patient_knowledge_graph(patient_id)
-        analysis = analyze_patient_knowledge_graph(graph, patient_signals=raw_signals)
+        analysis = analyze_patient_knowledge_graph(graph, cgm_summary=cgm_summary)
         analysis["patientId"] = patient_id
         return jsonify(analysis)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 404
+    except SupabaseStorageError as exc:
+        app.logger.warning("Patient CGM summary unavailable: %s", type(exc).__name__)
+        return jsonify({
+            "error": "The selected patient's Supabase clinical or CGM records could not be verified. No analysis or draft was produced."
+        }), 503
     except KnowledgeGraphAnalysisUnavailableError as exc:
         app.logger.warning("KG analysis unavailable: %s", type(exc).__name__)
         return jsonify({"error": str(exc)}), 503
     except RuntimeError as exc:
         app.logger.warning("Patient KG analysis unavailable: %s", type(exc).__name__)
         return jsonify({"error": str(exc)}), 503
-
 
 # --------------------------------------------------------------------------
 # KG-grounded What-If Guardrails (WP1)

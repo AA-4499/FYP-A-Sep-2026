@@ -1,6 +1,7 @@
 """Tests for doctor patient assignment and graph-grounded KG analysis."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -206,6 +207,184 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         ):
             with self.assertRaises(analysis_service.KnowledgeGraphAnalysisUnavailableError):
                 analysis_service.analyze_patient_knowledge_graph(patient_graph)
+
+    def test_openai_can_generate_a_draft_citing_only_reviewed_relationship_sources(self):
+        patient_graph = {
+            "elements": {"nodes": [
+                {"data": {"id": "patient", "label": "Patient", "kind": "Patient"}},
+                {"data": {"id": "disease", "label": "Type 2 Diabetes", "kind": "Condition"}},
+            ], "edges": []},
+            "signals": {"hba1c": 8.2},
+        }
+        clinical_graph = {
+            "nodes": [
+                {"id": "concept-t2dm", "name": "Type 2 Diabetes", "category": "Disease",
+                 "description": "T2D", "sourceRefs": ["[17]"]},
+                {"id": "concept-hba1c", "name": "HbA1c", "category": "Health Indicator",
+                 "description": "Glycated haemoglobin", "sourceRefs": ["[9]", "[20]"]},
+                {"id": "concept-control", "name": "Glycaemic Control", "category": "Clinical Concept",
+                 "description": "Glycaemic control", "sourceRefs": ["[20]"]},
+            ],
+            "edges": [
+                _reviewed_edge(
+                    "concept-hba1c", "concept-control", ["[20]"],
+                    sourceName="HbA1c", targetName="Glycaemic Control",
+                ),
+            ],
+        }
+        model_output = {
+            "summary": "The recorded HbA1c signal maps to reviewed glycaemic-control evidence.",
+            "observations": ["The record includes an elevated HbA1c signal."],
+            "followUpQuestions": ["Confirm that the laboratory result is current."],
+            "recommendationDraft": {
+                "title": "Review the latest glycaemic-control result",
+                "patientMessage": "Please review the latest laboratory result with your care team and confirm whether the monitoring plan remains appropriate.",
+                "rationale": "The recorded HbA1c signal is connected to reviewed HbA1c to glycaemic-control evidence.",
+                "category": "Monitoring",
+                "priority": "For review",
+                "sourceRefs": ["[20]"],
+            },
+        }
+        response = Mock()
+        response.json.return_value = {"output_text": json.dumps(model_output)}
+        with patch.object(analysis_service, "get_clinical_knowledge_graph", return_value=clinical_graph), \
+             patch.object(analysis_service, "get_clinical_knowledge_sources", return_value=_bibliography([
+                 ("[9]", "used"), ("[17]", "used"), ("[20]", "used"),
+             ])), \
+             patch.object(analysis_service.requests, "post", return_value=response) as post, \
+             patch.dict(os.environ, {
+                 "KG_AI_PROVIDER": "openai",
+                 "OPENAI_API_KEY": "test-api-key",
+                 "OPENAI_MODEL": "gpt-test",
+             }, clear=False):
+            result = analysis_service.analyze_patient_knowledge_graph(patient_graph)
+
+        draft = result["recommendationDraft"]
+        self.assertEqual("openai", result["provider"])
+        self.assertEqual("generated", result["recommendationDraftStatus"])
+        self.assertEqual("openai", result["recommendationDraftProvider"])
+        self.assertEqual("Review the latest glycaemic-control result", draft["title"])
+        self.assertEqual(["[20]"], draft["sourceRefs"])
+        self.assertNotIn("[17]", draft["sourceRefs"], "Concept-only citations must not be accepted for AI drafts")
+
+        request_payload = post.call_args.kwargs["json"]
+        self.assertFalse(request_payload["store"])
+        self.assertEqual("json_schema", request_payload["text"]["format"]["type"])
+        self.assertTrue(request_payload["text"]["format"]["strict"])
+        self.assertNotIn("record-a", request_payload["input"][1]["content"][0]["text"])
+        self.assertNotIn("cgmReadings", request_payload["input"][1]["content"][0]["text"])
+
+    def test_openai_draft_is_rejected_when_it_invents_a_reference(self):
+        patient_graph = {
+            "elements": {"nodes": [
+                {"data": {"id": "disease", "label": "Type 2 Diabetes", "kind": "Condition"}},
+            ], "edges": []},
+            "signals": {"hba1c": 8.1},
+        }
+        clinical_graph = {
+            "nodes": [
+                {"id": "concept-t2dm", "name": "Type 2 Diabetes", "category": "Disease", "description": "T2D"},
+                {"id": "concept-hba1c", "name": "HbA1c", "category": "Health Indicator", "description": "Glycated Hb"},
+                {"id": "concept-gc", "name": "Glycaemic Control", "category": "Clinical Concept", "description": "Control"},
+            ],
+            "edges": [
+                _reviewed_edge(
+                    "concept-hba1c", "concept-gc", ["[20]"],
+                    sourceName="HbA1c", targetName="Glycaemic Control",
+                ),
+            ],
+        }
+        model_output = {
+            "summary": "Reviewed glycaemic context is available.",
+            "observations": [],
+            "followUpQuestions": [],
+            "recommendationDraft": {
+                "title": "Unsupported reference draft",
+                "patientMessage": "Discuss the pattern with your care team.",
+                "rationale": "This text is not sufficient to validate citations.",
+                "category": "Monitoring",
+                "priority": "For review",
+                "sourceRefs": ["[20]", "[999]"],
+            },
+        }
+        response = Mock()
+        response.json.return_value = {"output_text": json.dumps(model_output)}
+        with patch.object(analysis_service, "get_clinical_knowledge_graph", return_value=clinical_graph), \
+             patch.object(analysis_service, "get_clinical_knowledge_sources", return_value=_bibliography([("[20]", "used")])), \
+             patch.object(analysis_service.requests, "post", return_value=response), \
+             patch.dict(os.environ, {
+                 "KG_AI_PROVIDER": "openai",
+                 "OPENAI_API_KEY": "test-api-key",
+                 "OPENAI_MODEL": "gpt-test",
+             }, clear=False):
+            result = analysis_service.analyze_patient_knowledge_graph(patient_graph)
+
+        self.assertIsNone(result["recommendationDraft"])
+        self.assertEqual("rejected_unverified_output", result["recommendationDraftStatus"])
+        self.assertIsNone(result["recommendationDraftProvider"])
+
+    def test_openai_cannot_generate_draft_without_reviewed_relationships(self):
+        patient_graph = {
+            "elements": {"nodes": [
+                {"data": {"id": "disease", "label": "Type 2 Diabetes", "kind": "Condition"}},
+            ], "edges": []},
+        }
+        clinical_graph = {
+            "nodes": [
+                {"id": "concept-t2dm", "name": "Type 2 Diabetes", "category": "Disease"},
+                {"id": "concept-other", "name": "Diabetes", "category": "Disease"},
+            ],
+            "edges": [{
+                "source": "concept-t2dm", "target": "concept-other",
+                "sourceName": "Type 2 Diabetes", "targetName": "Diabetes", "predicate": "IS_A",
+                "sourceRefs": ["[17]"], "evidenceNote": "Candidate relationship",
+                "evidenceStatus": "candidate_for_review",
+            }],
+        }
+        model_output = {
+            "summary": "The candidate relationship is excluded.",
+            "observations": [],
+            "followUpQuestions": [],
+            "recommendationDraft": {
+                "title": "Candidate-based draft",
+                "patientMessage": "Discuss the pattern with your care team.",
+                "rationale": "Candidate links cannot support this draft.",
+                "category": "Monitoring",
+                "priority": "For review",
+                "sourceRefs": ["[17]"],
+            },
+        }
+        response = Mock()
+        response.json.return_value = {"output_text": json.dumps(model_output)}
+        with patch.object(analysis_service, "get_clinical_knowledge_graph", return_value=clinical_graph), \
+             patch.object(analysis_service, "get_clinical_knowledge_sources", return_value=_bibliography([("[17]", "used")])), \
+             patch.object(analysis_service.requests, "post", return_value=response), \
+             patch.dict(os.environ, {
+                 "KG_AI_PROVIDER": "openai",
+                 "OPENAI_API_KEY": "test-api-key",
+                 "OPENAI_MODEL": "gpt-test",
+             }, clear=False):
+            result = analysis_service.analyze_patient_knowledge_graph(patient_graph)
+
+        self.assertEqual(0, result["contextStats"]["reviewedRelationships"])
+        self.assertIsNone(result["recommendationDraft"])
+        self.assertEqual("rejected_unverified_output", result["recommendationDraftStatus"])
+
+    def test_openai_draft_rejects_medication_category_and_urgent_priority(self):
+        context = {
+            "reviewedRelationships": [{"source": "HbA1c", "predicate": "ASSESSES", "target": "Glycaemic Control"}],
+            "reviewedRelationshipSourceRefs": ["[20]"],
+        }
+        candidate = {
+            "title": "Change medication",
+            "patientMessage": "Change the current medication.",
+            "rationale": "Not allowed.",
+            "category": "Medication",
+            "priority": "Urgent",
+            "sourceRefs": ["[20]"],
+        }
+        self.assertIsNone(analysis_service._validated_ai_recommendation_draft(candidate, context))
+
 
     def test_invalid_or_boolean_glycemic_signals_are_rejected_without_false_flags(self):
         signals = analysis_service.extract_glycemic_signals({

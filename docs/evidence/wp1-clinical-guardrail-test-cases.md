@@ -63,6 +63,13 @@
 | API-G09 | Supabase snapshot fetch fails. | HTTP 503; do not fall back to caller-supplied numeric values. |
 | API-G10 | Unknown request fields include browser-supplied forecast/SHAP content. | Reject; v1 accepts only `contract_version` and `prediction_id`. |
 
+| API-G11 | An authenticated non-Doctor role (including a patient) calls the Doctor endpoint. | HTTP 403; assignment lookup and guardrail evaluation are not invoked. |
+| API-G12 | Doctor assignment lookup is unavailable. | HTTP 503; fail closed and do not invoke guardrail evaluation. |
+| API-G13 | The Doctor is assigned and the saved-prediction validator rejects the request/snapshot. | HTTP 400; do not return a partial evaluation. |
+| API-G14 | The prediction/patient pair does not exist. | HTTP 404 without revealing another patient's record. |
+| API-G15 | The guardrail dependency cannot verify the prediction, patient, bibliography or Aura graph. | HTTP 503 with a generic unavailable message; do not expose connection details. |
+| API-G16 | A valid assigned Doctor request reaches the evaluator. | Forward only the URL patient ID and the accepted request object; use the caller's Bearer token for assignment verification. |
+
 ## E. Synthetic integration vignettes
 
 1. **Low forecast + reviewed evidence:** a saved scenario dips below 70 mg/dL, and Aura returns a reviewed Blood Glucose → Hypoglycemia edge with valid source IDs. Expected: one review-required alert with a prediction horizon and resolved citations.

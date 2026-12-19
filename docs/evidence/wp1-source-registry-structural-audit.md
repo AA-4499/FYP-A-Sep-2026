@@ -40,7 +40,7 @@ The 29 bibliography records have these usage classifications:
 | `catalogued_not_mapped_in_v1` | 3 | Retained in the wider project bibliography but not used by a v1 edge ([5], [8], [14]) |
 | `excluded_from_v1` | 1 | Explicitly excluded from v1 evidence mapping ([16]) |
 
-The structural regression is now automated in `web/backend/tests/test_clinical_knowledge_sources.py`. It verifies matrix/catalogue parity, unique triples, concept endpoints, source resolution, usage classification and exclusion of Type 1 sources [8] and [16]. CI [#310](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50503325297) passed with **246 backend tests**, **310 frontend tests**, TypeScript and frontend build successful.
+The structural regression is now automated in `web/backend/tests/test_clinical_knowledge_sources.py`. It verifies matrix/catalogue parity down to exact source IDs and evidence notes, unique triples, concept endpoints, source resolution, usage classification and exclusion of Type 1 sources [8] and [16]. [CI #310](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50503325297) passed with **246 backend tests**, **310 frontend tests**, TypeScript and frontend build successful. A follow-up hardening additionally checks exact evidence-note and source-list parity and is covered by CI #314.
 
 ## 3. Source metadata issues reconciled
 

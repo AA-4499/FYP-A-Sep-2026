@@ -44,6 +44,8 @@ class PatientConditionServiceTests(unittest.TestCase):
                 kg.get_patient_knowledge_graph('record-a')
             with self.assertRaises(kg.PatientNotFoundError):
                 kg.get_patient_knowledge_graph('record-a', {'id': 'record-b', 'condition': 'T2DM'})
+            with self.assertRaises(kg.PatientNotFoundError):
+                kg.get_patient_knowledge_graph('record-a', {'condition': 'T2DM'})
             clinical_graph.assert_not_called()
 
     def test_authoritative_patient_takes_priority_over_browser_fallback(self):
@@ -71,6 +73,47 @@ class PatientConditionServiceTests(unittest.TestCase):
         self.assertIn('not persisted to Aura', graph['stats']['graph_scope'])
         self.assertTrue(any(edge['data'].get('evidenceStatus') == 'candidate_for_review'
                             for edge in graph['elements']['edges']))
+
+    def test_minimal_browser_fallback_ignores_untrusted_clinical_fields(self):
+        concepts = {
+            'nodes': [
+                {'id': 'concept-t2dm', 'name': 'Type 2 Diabetes', 'category': 'Disease',
+                 'description': 'T2D', 'sourceRefs': ['[17]'], 'scope': 'Type 2 Diabetes',
+                 'schemaVersion': 't2dm-medical-kg-v1'},
+                {'id': 'concept-hba1c', 'name': 'HbA1c', 'category': 'Health Indicator',
+                 'description': 'Glycated haemoglobin', 'sourceRefs': ['[9]']},
+                {'id': 'concept-hypertension', 'name': 'Hypertension', 'category': 'Condition',
+                 'description': 'Hypertension', 'sourceRefs': ['[23]']},
+            ],
+            'edges': [],
+        }
+        browser_payload = {
+            'id': 'record-a',
+            'condition': 'T2DM',
+            'hba1c': 18.0,
+            'fasting_glucose': 38.0,
+            'bmi': 79.0,
+            'egfr': 2.0,
+            'time_in_range_pct': 1.0,
+            'Comorbidities': 'Hypertension',
+            'hypertension': True,
+            'Hypoglycemia (yes/no)': 'yes',
+        }
+        with patch.object(kg, 'get_patient', return_value=None), \
+             patch('services.clinical_knowledge_graph_service.get_clinical_knowledge_graph', return_value=concepts) as clinical_graph:
+            graph = kg.get_patient_knowledge_graph('record-a', patient_payload=browser_payload)
+
+        labels = {node['data'].get('label') for node in graph['elements']['nodes']}
+        condition_labels = {
+            node['data'].get('label')
+            for node in graph['elements']['nodes']
+            if node['data'].get('kind') == 'Condition'
+        }
+        self.assertEqual({'Type 2 Diabetes'}, condition_labels)
+        self.assertNotIn('HbA1c', labels)
+        self.assertNotIn('Hypertension', labels)
+        self.assertNotIn('signals', graph, 'Browser-supplied measurements are not graph signals')
+        self.assertEqual(['Type 2 Diabetes'], clinical_graph.call_args.kwargs['concept_names'])
 
     def test_patient_graph_composes_conditions_without_persisting_patient_nodes(self):
         patient = {'recorded_fields': {

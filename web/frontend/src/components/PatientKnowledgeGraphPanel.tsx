@@ -26,6 +26,7 @@ export interface RecommendationDraftFromEvidence {
   category: string;
   priority: string;
   sourceRefs: string[];
+  draftProvider?: "openai" | "rules";
   nonce?: number;
 }
 
@@ -129,6 +130,8 @@ export interface PatientAnalysisResponse {
   }>;
   citedSourceRefs?: string[];
   recommendationDraft?: RecommendationDraftFromEvidence;
+  recommendationDraftStatus?: "generated" | "not_available" | "rejected_unverified_output";
+  recommendationDraftProvider?: "openai" | "rules" | null;
 }
 
 export interface WhatIfGuardrailAlert {
@@ -810,6 +813,7 @@ export function buildDraftFromAnalysis(
       category: serverDraft.category || "Monitoring",
       priority: serverDraft.priority || "For review",
       sourceRefs: refs,
+      draftProvider: analysis.recommendationDraftProvider ?? (analysis.provider === "openai" ? "openai" : "rules"),
       nonce: Date.now(),
     };
   }

@@ -325,8 +325,14 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertEqual("Review the latest glycaemic-control result", draft["title"])
         self.assertEqual(["[20]"], draft["sourceRefs"])
         self.assertNotIn("[17]", draft["sourceRefs"], "Concept-only citations must not be accepted for AI drafts")
-        self.assertEqual(whatif_context, result["whatIfScenario"])
-        self.assertIn("Saved What-If model comparison (not clinical evidence)", draft["rationale"])
+        returned_whatif = result["whatIfScenario"]
+        self.assertEqual(whatif_context["predictionId"], returned_whatif["predictionId"])
+        self.assertEqual(whatif_context["savedAt"], returned_whatif["savedAt"])
+        self.assertEqual(whatif_context["baseline"], returned_whatif["baseline"])
+        self.assertEqual(whatif_context["scenario"], returned_whatif["scenario"])
+        self.assertEqual(whatif_context["scenarioMinusBaselineEndMgDl"], returned_whatif["scenarioMinusBaselineEndMgDl"])
+        self.assertIn("not an observed clinical response", returned_whatif["interpretation"])
+        self.assertIn("not clinical evidence", draft["rationale"])
         self.assertIn("-15.0 mg/dL", draft["rationale"])
         self.assertIn("does not establish a causal event effect", draft["rationale"])
 

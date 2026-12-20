@@ -446,6 +446,20 @@
       "license": "CC BY 4.0",
       "v1_usage": "catalogued_not_mapped_in_v1",
       "note": "Open-access PhysioNet dataset from a healthy, predominantly physically active sporting population, not a T2DM cohort. It combines Dexcom G7 interstitial glucose recorded every five minutes, single-lead ECG, accelerometry, sports activities, daily steps, meals, sleep and CPET with VT1/VT2 thresholds. The documented activity files include activity type/date/time/duration and time in CPET-derived training zones; the Note distinguishes basic, tempo and interval activity. The repository contains 65 measurement records from 60 unique participants: IDs 154 and 155 have four and three repeated records, respectively, and their single CPET result is reused across each participant's folders. All machine-learning splits must group by the first three digits (participant ID), not by record. Participant-specific date shifting preserves within-person timing but not between-participant temporal alignment. Some CGM, food-log and CPET data are missing; five participants did not perform CPET within the measurement period and CPET is missing for six participants. This resource is useful for exploratory CGM/activity time-alignment and non-diabetic physiology checks, but it cannot train or validate a T2DM-specific exercise effect or support a clinical T2DM KG edge. It remains catalogued for discovery only; files have not been downloaded or parsed in this repository task."
+    },
+    {
+      "ref": "[35]",
+      "authors": "Maartje Cox, Aaron Raman, Timothy Fairchild, John Beilby, Bu Yeap, Jeremy Kirk Nicholson, Julien Wist, Jeremiah Peiffer, and Nathan Lawler",
+      "title": "Effects of Short-Term Exercise on Plasma Metabolic and Lipidomic Profiles of Individuals with Type 2 Diabetes",
+      "publication": "Zenodo",
+      "year": 2025,
+      "details": "Published 14 April 2025; dataset archive 773.84 kB; 13 T2DM exercise-intervention participants; 12-day intervention",
+      "doi": "10.5281/zenodo.15194775",
+      "url": "https://doi.org/10.5281/zenodo.15194775",
+      "kind": "research dataset",
+      "license": "CC BY 4.0",
+      "v1_usage": "catalogued_not_mapped_in_v1",
+      "note": "Open-access Zenodo dataset with 13 people with T2DM in a 12-day exercise intervention. It includes quantified 1H NMR and lipidomics/LC-MS data. The dataset description reports pre/post intervention fasted samples, oral glucose tolerance tests before and after the intervention using a 75 g glucose drink with samples at 0, 30, 60, 90 and 120 minutes, and blood samples immediately before/after exercise on intervention days 1 and 12; acute exercise-session samples are available for nine participants. The accompanying archive is 773.84 kB and is declared CC BY 4.0. This is a small metabolic/lipidomic intervention dataset, not continuous glucose monitoring; it cannot supply a longitudinal CGM trajectory or a generalisable exercise dose-response model. Exact downloadable columns, participant identifiers, units, missingness and data quality have not been inspected in this repository task. Keep as a catalogue/discovery source only; do not map to a KG relationship or assume every variable is a glucose outcome until the actual files and codebook are checked."
     }
   ]
 }

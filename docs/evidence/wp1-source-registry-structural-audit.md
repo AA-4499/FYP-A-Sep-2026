@@ -7,7 +7,7 @@
 
 ## 1. Scope and important limitation
 
-This audit checks the relationship matrix, concept catalogue, relationship seed catalogue and bibliography as checked into the repository. It is a structural integrity and citation-metadata review, with selected publisher/abstract spot-checks. It is **not** a full-text review of all 34 sources, a clinical sign-off, permission to reproduce publisher content, or proof that the live Aura graph matches the package.
+This audit checks the relationship matrix, concept catalogue, relationship seed catalogue and bibliography as checked into the repository. It is a structural integrity and citation-metadata review, with selected publisher/abstract spot-checks. It is **not** a full-text review of all 35 sources, a clinical sign-off, permission to reproduce publisher content, or proof that the live Aura graph matches the package.
 
 All 42 proposed relationships remain `candidate_for_review`. This audit promotes **zero** relationships and makes no changes to live Aura.
 
@@ -24,7 +24,7 @@ Package root:
 | Evidence review matrix | 42 rows |
 | Unique subject/predicate/object triples | 42 (no duplicates) |
 | Predicate types | 15 |
-| Bibliography records | 34 |
+| Bibliography records | 35 |
 | Distinct source IDs attached to matrix rows | 27 |
 | Attached source IDs missing from bibliography | 0 |
 | Attached source IDs not marked `used` | 0 |
@@ -32,12 +32,12 @@ Package root:
 | Current edge review statuses | 42 `candidate_for_review`, 0 reviewed |
 | Type 1-only references attached to a Type 2 edge | 0 |
 
-The 34 bibliography records have these usage classifications:
+The 35 bibliography records have these usage classifications:
 
 | `v1_usage` | Count | Meaning |
 |---|---:|---|
 | `used` | 27 | Attached to at least one of the 42 v1 relationship rows |
-| `catalogued_not_mapped_in_v1` | 6 | Retained in the wider project bibliography but not used by a v1 edge ([5], [8], [14], [32], [33], [34]) |
+| `catalogued_not_mapped_in_v1` | 7 | Retained in the wider project bibliography but not used by a v1 edge ([5], [8], [14], [32], [33], [34], [35]) |
 | `excluded_from_v1` | 1 | Explicitly excluded from v1 evidence mapping ([16]) |
 
 The structural regression is now automated in `web/backend/tests/test_clinical_knowledge_sources.py`. It verifies matrix/catalogue parity down to exact source IDs and evidence notes, unique triples, concept endpoints, source resolution, usage classification and exclusion of Type 1 sources [8] and [16]. [CI #310](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50503325297) passed with **246 backend tests**, **310 frontend tests**, TypeScript and frontend build successful. A follow-up hardening additionally checks exact evidence-note and source-list parity and is covered by CI #314. The 20 December follow-up also verifies the 31-record registry and the Physical Activity row's explicit [31] source mapping; [CI #320](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50640615194) passed with **246 backend tests**, **310 frontend tests**, TypeScript and production build successful.
@@ -54,6 +54,14 @@ This is guideline-level support for a general management relationship. The guide
 
 ### Reference [33] — after-meal blood-glucose prediction dataset (catalogued, not mapped)
 ### Reference [34] — BUT CGM multimodal healthy-cohort dataset (catalogued, not mapped)
+### Reference [35] — T2DM short-term exercise metabolomics/lipidomics dataset (catalogued, not mapped)
+
+**Dataset record:** Cox and colleagues, *Effects of Short-Term Exercise on Plasma Metabolic and Lipidomic Profiles of Individuals with Type 2 Diabetes*, Zenodo, published **14 April 2025**, DOI [10.5281/zenodo.15194775](https://doi.org/10.5281/zenodo.15194775). The repository lists a single ZIP archive of **773.84 kB** and a **CC BY 4.0** licence ([Murdoch dataset record](https://researchportal.murdoch.edu.au/esploro/outputs/dataset/Effects-of-short-term-exercise-on-plasma/991005770378607891); [UWA research repository](https://research-repository.uwa.edu.au/en/datasets/effects-of-short-term-exercise-on-plasma-metabolic-and-lipidomic-/)).
+
+**Cohort and measurements:** the dataset description distinguishes 198 healthy controls, 208 T2DM disease controls and **13 people with T2DM in a 12-day exercise intervention**. The exercise cohort has pre/post-intervention fasted samples. The related NMR/lipidomics data include oral glucose tolerance tests before and after the intervention (75 g glucose load with samples through 120 minutes) and samples immediately before/after exercise on the first and last intervention days; acute exercise-session samples were collected for **nine** participants. Measurements use quantified 1H NMR and lipidomics LC-MS methods.
+
+**Suitability and limits:** this is a useful, directly T2DM-relevant metabolic intervention dataset, but the intervention cohort is only 13 people and the acute exercise samples are available for nine. It is metabolomics/lipidomics and OGTT blood-sample data—not continuous CGM. It therefore cannot provide an ongoing glucose time series or a generally applicable per-session glucose reduction. Exact file columns, participant identifiers, units, missingness and processing metadata have not been inspected here. Reference [35] is **catalogued for discovery only**, not mapped to a clinical KG edge or treated as an approved model-training source until the archive, codebook and participant-level structure are checked.
+
 
 **Dataset record:** Šaclová and colleagues, *Brno University of Technology Continuous Glycaemia, ECG, Activity and Food Intake Database (BUT CGM)*, PhysioNet version 1.0.0, published **2 November 2026**, DOI [10.13026/hv8f-3w60](https://doi.org/10.13026/hv8f-3w60). The repository declares open access under **CC BY 4.0** ([PhysioNet record](https://physionet.org/content/but-cgm/1.0.0/)).
 
@@ -126,3 +134,6 @@ The structural test reads checked-in files only. It does not connect to Neo4j Au
 
 
 **20 December 2026 — BUT CGM healthy-cohort resource catalogued:** reference [34], DOI 10.13026/hv8f-3w60, is an open-access PhysioNet dataset under CC BY 4.0. It combines 5-minute Dexcom G7 interstitial glucose with free-living activity, meals, sleep, steps and CPET intensity zones in 60 healthy active participants. It has 65 measurement records from 60 unique people because two participants were measured repeatedly; the repository explicitly recommends participant-level splits. It is suitable for exploratory multimodal alignment/healthy-physiology checks, not T2DM training or a clinical KG edge. No files were downloaded or parsed. Counts: **34 bibliography records**, **27 attached/used source IDs**, **6 catalogue-only entries**, **1 excluded source**.
+
+
+**20 December 2026 — T2DM exercise metabolomics resource catalogued:** reference [35], DOI 10.5281/zenodo.15194775, is a CC BY 4.0, 773.84 kB Zenodo archive describing 13 T2DM participants in a 12-day exercise intervention with pre/post fasted samples, baseline/post OGTT and acute pre/post exercise blood samples for nine participants. It uses NMR metabolomics and lipidomics rather than CGM. It is a useful small-cohort discovery source, but remains catalogue-only pending actual file/column/participant inspection and is not a clinical KG edge or ready-made exercise-response model. Counts: **35 bibliography records**, **27 attached/used IDs**, **7 catalogued-not-mapped sources**, **1 excluded source**.

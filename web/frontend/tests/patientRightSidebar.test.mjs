@@ -511,6 +511,7 @@ test('Doctor What-If + KG analysis sends only the selected saved prediction UUID
           patientId: mockPatient.id,
           viewerRole: 'doctor',
         }),
+        { createNodeMock: () => ({}) },
       );
     });
 

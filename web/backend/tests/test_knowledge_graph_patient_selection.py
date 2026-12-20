@@ -74,6 +74,34 @@ def _reviewed_edge(source, target, refs, **overrides):
 
 
 class KnowledgeGraphAnalysisTests(unittest.TestCase):
+    def test_saved_whatif_context_is_exposed_as_model_context_not_graph_evidence(self):
+        whatif_context = {
+            "predictionId": "b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a",
+            "savedAt": "2026-12-11T00:00:00Z",
+            "engine": "gru",
+            "horizonMinutes": 30,
+            "sampleCount": 2,
+            "eventKinds": ["activity", "meal"],
+            "eventCount": 2,
+            "baseline": {"minimumMgDl": 125.0, "maximumMgDl": 130.0, "endMgDl": 130.0},
+            "scenario": {"minimumMgDl": 65.0, "maximumMgDl": 86.0, "endMgDl": 65.0},
+            "scenarioMinusBaselineEndMgDl": -65.0,
+            "interpretation": "Saved model comparison only.",
+        }
+        context = analysis_service._graph_context(
+            {"elements": {"nodes": [], "edges": []}},
+            {"nodes": [], "edges": []},
+            {},
+            whatif_context=whatif_context,
+        )
+        self.assertEqual(whatif_context["predictionId"], context["whatIfScenario"]["predictionId"])
+        self.assertEqual(0, context["matchedConceptCount"])
+        self.assertEqual([], context["reviewedRelationshipSourceRefs"])
+
+        local = analysis_service._local_analysis(context)
+        self.assertEqual(whatif_context["predictionId"], local["whatIfScenario"]["predictionId"])
+        self.assertTrue(any("Saved What-If model comparison" in item for item in local["observations"]))
+
     def test_candidate_relationships_are_excluded_from_analysis(self):
         patient_graph = {"elements": {"nodes": [
             {"data": {"id": "patient", "label": "Patient", "kind": "Patient"}},
@@ -621,6 +649,83 @@ class DoctorKnowledgeGraphApiTests(unittest.TestCase):
         cgm.assert_called_once_with("P-01")
         graph.assert_called_once_with("P-01")
         analyse.assert_called_once_with(graph_payload, cgm_summary=cgm_summary)
+
+    def test_analysis_uses_only_server_validated_saved_whatif_context(self):
+        prediction_id = "b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a"
+        graph_payload = {"patient_id": "P-01", "elements": {"nodes": [], "edges": []}, "signals": {}}
+        cgm_summary = {"status": "no_data", "signals": {}, "limitations": []}
+        context = {"predictionId": prediction_id, "engine": "gru", "horizonMinutes": 30}
+        analysis_result = {"provider": "rules", "summary": "Combined model and KG context.", "whatIfScenario": context}
+        with patch.object(auth_module, "_decode_token", return_value={
+            "sub": "doctor-1", "app_metadata": {"role": "doctor"}
+        }), patch.object(dashboard, "get_doctor_assigned_patient_ids", return_value=["P-01"]), \
+             patch.object(dashboard, "get_saved_whatif_context", return_value=context) as saved_context, \
+             patch.object(dashboard, "get_patient_cgm_summary", return_value=cgm_summary), \
+             patch.object(dashboard, "get_patient_knowledge_graph", return_value=graph_payload) as graph, \
+             patch.object(dashboard, "analyze_patient_knowledge_graph", return_value=analysis_result) as analyse:
+            response = self.client.post(
+                "/api/doctor/patients/P-01/knowledge-graph/analysis",
+                json={"contract_version": "1.0", "prediction_id": prediction_id},
+                headers=self.headers(),
+            )
+
+        self.assertEqual(200, response.status_code)
+        self.assertEqual(context, response.json["whatIfScenario"])
+        saved_context.assert_called_once_with("P-01", prediction_id)
+        graph.assert_called_once_with("P-01")
+        analyse.assert_called_once_with(graph_payload, cgm_summary=cgm_summary, whatif_context=context)
+
+    def test_analysis_rejects_client_forecast_points_and_shap_before_data_queries(self):
+        prediction_id = "b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a"
+        body = {
+            "contract_version": "1.0",
+            "prediction_id": prediction_id,
+            "baseline": [{"timestamp": "2026-12-11T00:15:00Z", "value": 100}],
+            "scenario": [{"timestamp": "2026-12-11T00:15:00Z", "value": 90}],
+            "shap_values": [{"feature": "activity", "value": -10}],
+        }
+        with patch.object(auth_module, "_decode_token", return_value={
+            "sub": "doctor-1", "app_metadata": {"role": "doctor"}
+        }), patch.object(dashboard, "get_doctor_assigned_patient_ids", return_value=["P-01"]), \
+             patch.object(dashboard, "get_saved_whatif_context") as saved_context, \
+             patch.object(dashboard, "get_patient_cgm_summary") as cgm, \
+             patch.object(dashboard, "get_patient_knowledge_graph") as graph, \
+             patch.object(dashboard, "analyze_patient_knowledge_graph") as analyse:
+            response = self.client.post(
+                "/api/doctor/patients/P-01/knowledge-graph/analysis",
+                json=body,
+                headers=self.headers(),
+            )
+
+        self.assertEqual(400, response.status_code)
+        saved_context.assert_not_called()
+        cgm.assert_not_called()
+        graph.assert_not_called()
+        analyse.assert_not_called()
+
+    def test_analysis_saved_prediction_missing_or_unavailable_fails_before_graph_access(self):
+        prediction_id = "b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a"
+        for exception, expected_status in (
+            (LookupError("not found"), 404),
+            (dashboard.KGGuardrailUnavailableError("private Supabase detail"), 503),
+        ):
+            with self.subTest(status=expected_status):
+                with patch.object(auth_module, "_decode_token", return_value={
+                    "sub": "doctor-1", "app_metadata": {"role": "doctor"}
+                }), patch.object(dashboard, "get_doctor_assigned_patient_ids", return_value=["P-01"]), \
+                     patch.object(dashboard, "get_saved_whatif_context", side_effect=exception), \
+                     patch.object(dashboard, "get_patient_cgm_summary") as cgm, \
+                     patch.object(dashboard, "get_patient_knowledge_graph") as graph, \
+                     patch.object(dashboard, "analyze_patient_knowledge_graph") as analyse:
+                    response = self.client.post(
+                        "/api/doctor/patients/P-01/knowledge-graph/analysis",
+                        json={"contract_version": "1.0", "prediction_id": prediction_id},
+                        headers=self.headers(),
+                    )
+                self.assertEqual(expected_status, response.status_code)
+                cgm.assert_not_called()
+                graph.assert_not_called()
+                analyse.assert_not_called()
 
     def test_analysis_cgm_store_outage_fails_closed_before_aura_query(self):
         with patch.object(auth_module, "_decode_token", return_value={

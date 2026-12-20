@@ -64,6 +64,7 @@ from services.kg_guardrail_service import (
     KGGuardrailUnavailableError,
     GuardrailPredictionValidationError,
     evaluate_whatif_guardrails,
+    get_saved_whatif_context,
 )
 
 from services.kg_change_management_service import (
@@ -564,20 +565,40 @@ def doctor_patient_knowledge_graph_analysis(patient_id: str):
         return jsonify({
             "error": "Client-supplied clinical signals are not accepted. The API derives measurements from the assigned patient's Supabase record."
         }), 400
-    if set(payload) - {"contract_version"}:
+    if set(payload) - {"contract_version", "prediction_id"}:
         return jsonify({"error": "The analysis request contains unsupported fields."}), 400
     if payload.get("contract_version") != "1.0":
         return jsonify({"error": "contract_version must equal '1.0'."}), 400
     try:
+        # The browser may submit only a saved snapshot UUID; forecast points and
+        # SHAP values are reloaded and validated by the server.
+        whatif_context = (
+            get_saved_whatif_context(patient_id, payload.get("prediction_id"))
+            if "prediction_id" in payload else None
+        )
         # Read authoritative CGM rows only after Doctor role and assignment checks.
         # The summary contains aggregate metrics, never raw sensor observations.
         cgm_summary = get_patient_cgm_summary(patient_id)
         graph = get_patient_knowledge_graph(patient_id)
-        analysis = analyze_patient_knowledge_graph(graph, cgm_summary=cgm_summary)
+        if whatif_context is None:
+            analysis = analyze_patient_knowledge_graph(graph, cgm_summary=cgm_summary)
+        else:
+            analysis = analyze_patient_knowledge_graph(
+                graph, cgm_summary=cgm_summary, whatif_context=whatif_context
+            )
         analysis["patientId"] = patient_id
         return jsonify(analysis)
+    except GuardrailPredictionValidationError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except LookupError as exc:
+        return jsonify({"error": str(exc)}), 404
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 404
+    except KGGuardrailUnavailableError as exc:
+        app.logger.warning("Saved What-If context unavailable: %s", type(exc).__name__)
+        return jsonify({
+            "error": "The selected saved What-If scenario could not be verified. No combined analysis or draft was produced."
+        }), 503
     except SupabaseStorageError as exc:
         app.logger.warning("Patient CGM summary unavailable: %s", type(exc).__name__)
         return jsonify({

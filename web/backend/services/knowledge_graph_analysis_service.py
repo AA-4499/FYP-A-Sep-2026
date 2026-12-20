@@ -431,12 +431,74 @@ def _cgm_window_context(summary: Optional[Mapping[str, Any]]) -> Optional[Dict[s
     }
 
 
+def _whatif_scenario_context(value: Any) -> Optional[Dict[str, Any]]:
+    """Validate the compact, server-derived What-If summary before analysis use."""
+    if not isinstance(value, Mapping):
+        return None
+    baseline = value.get("baseline")
+    scenario = value.get("scenario")
+    if not isinstance(baseline, Mapping) or not isinstance(scenario, Mapping):
+        return None
+    values = [
+        _finite_float(baseline, ("minimumMgDl",)),
+        _finite_float(baseline, ("maximumMgDl",)),
+        _finite_float(baseline, ("endMgDl",)),
+        _finite_float(scenario, ("minimumMgDl",)),
+        _finite_float(scenario, ("maximumMgDl",)),
+        _finite_float(scenario, ("endMgDl",)),
+        _finite_float(value, ("horizonMinutes",)),
+        _finite_float(value, ("scenarioMinusBaselineEndMgDl",)),
+        _finite_float(value, ("sampleCount",)),
+        _finite_float(value, ("eventCount",)),
+    ]
+    if any(item is None for item in values):
+        return None
+    base_min, base_max, base_end, scenario_min, scenario_max, scenario_end, horizon, delta, sample_count, event_count = values
+    if min(base_min, base_max, base_end, scenario_min, scenario_max, scenario_end) <= 0 or horizon <= 0:
+        return None
+    if sample_count < 1 or event_count < 0 or abs(delta - (scenario_end - base_end)) > 0.11:
+        return None
+    raw_kinds = value.get("eventKinds")
+    if not isinstance(raw_kinds, list):
+        return None
+    kinds = sorted({
+        kind.strip().casefold()
+        for kind in raw_kinds
+        if isinstance(kind, str) and kind.strip().casefold() in {"meal", "bolus", "activity"}
+    })
+    return {
+        "predictionId": str(value.get("predictionId") or "")[:36],
+        "savedAt": str(value.get("savedAt") or "")[:64] or None,
+        "engine": "gru",
+        "horizonMinutes": int(horizon),
+        "sampleCount": int(sample_count),
+        "eventKinds": kinds,
+        "eventCount": int(event_count),
+        "baseline": {
+            "minimumMgDl": round(base_min, 1),
+            "maximumMgDl": round(base_max, 1),
+            "endMgDl": round(base_end, 1),
+        },
+        "scenario": {
+            "minimumMgDl": round(scenario_min, 1),
+            "maximumMgDl": round(scenario_max, 1),
+            "endMgDl": round(scenario_end, 1),
+        },
+        "scenarioMinusBaselineEndMgDl": round(delta, 1),
+        "interpretation": (
+            "Saved model comparison only. It is not an observed clinical response, "
+            "proof that a planned event caused the difference, or treatment advice."
+        ),
+    }
+
+
 def _graph_context(
     patient_graph: Mapping[str, Any],
     clinical_graph: Mapping[str, Any],
     references: Mapping[str, Mapping[str, Any]],
     patient_signals: Optional[Mapping[str, Any]] = None,
     cgm_summary: Optional[Mapping[str, Any]] = None,
+    whatif_context: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
     elements = patient_graph.get("elements") or {}
     nodes = elements.get("nodes") or []
@@ -619,6 +681,7 @@ def _graph_context(
         "reviewedRelationshipCount": len(reviewed_context),
         "sharedConceptCount": len(concepts),
         "cgmWindow": cgm_window,
+        "whatIfScenario": _whatif_scenario_context(whatif_context),
     }
 
 
@@ -695,6 +758,18 @@ def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         )
     if not shared_count:
         observations.append("The shared graph has zero clinical concepts available.")
+    whatif_scenario = context.get("whatIfScenario")
+    if isinstance(whatif_scenario, Mapping):
+        kinds = ", ".join(whatif_scenario.get("eventKinds") or []) or "unspecified planned events"
+        baseline_end = whatif_scenario["baseline"]["endMgDl"]
+        scenario_end = whatif_scenario["scenario"]["endMgDl"]
+        delta = whatif_scenario["scenarioMinusBaselineEndMgDl"]
+        sign = "+" if delta > 0 else ""
+        observations.append(
+            f"Saved What-If model comparison ({kinds}): baseline endpoint {baseline_end} mg/dL, "
+            f"scenario endpoint {scenario_end} mg/dL ({sign}{delta} mg/dL) over "
+            f"{whatif_scenario['horizonMinutes']} minutes. This is model output, not an observed response or causal effect."
+        )
     cgm_window = context.get("cgmWindow")
     if isinstance(cgm_window, Mapping):
         if cgm_window.get("status") == "adequate_coverage":
@@ -732,6 +807,7 @@ def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
             "sharedConceptsAvailable": shared_count,
         },
         "recordedCgmWindow": cgm_window,
+        "whatIfScenario": whatif_scenario,
         "safetyNote": "Graph interpretation supports clinician review. It does not diagnose a condition or prescribe treatment.",
     }
 
@@ -751,6 +827,10 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "or claim causation. Do not state that a forecast or a single measurement proves an outcome. "
         "Only use relationships explicitly marked reviewed in the supplied context. "
         "Unreviewed candidate relationships are excluded and must never be treated as evidence. "
+        "The whatIfScenario field, when present, is a server-validated saved model comparison, not clinical evidence. "
+        "Do not claim that a planned meal, insulin or activity event caused any forecast difference. "
+        "Do not turn model deltas into treatment, insulin, food or exercise instructions. It may only be "
+        "described as an exploratory modelled pattern for the Doctor to inspect. 
         "The cgmWindow metadata is server-derived. Use its numeric signals only when status is adequate_coverage. "
         "A stale window is historical context and must never be described as current. If coverage is inadequate, "
         "do not infer Time in Range, Time Below Range, Time Above Range or glucose variability from missing data. "
@@ -778,6 +858,17 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
                 "latestAgeDays", "freshness", "signals", "limitations",
             )
             if key in cgm_window
+        }
+    whatif_scenario = context.get("whatIfScenario")
+    if isinstance(whatif_scenario, Mapping):
+        # Omit the saved snapshot UUID and timestamp from the language-model prompt.
+        model_context["whatIfScenario"] = {
+            key: whatif_scenario.get(key)
+            for key in (
+                "engine", "horizonMinutes", "sampleCount", "eventKinds", "eventCount",
+                "baseline", "scenario", "scenarioMinusBaselineEndMgDl", "interpretation",
+            )
+            if key in whatif_scenario
         }
     user_prompt = json.dumps(model_context, ensure_ascii=False, separators=(",", ":"))
     output_schema = {
@@ -872,6 +963,7 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "recommendationDraftStatus": draft_status,
         "recommendationDraftProvider": "openai" if recommendation_draft else None,
         "recordedCgmWindow": context.get("cgmWindow"),
+        "whatIfScenario": context.get("whatIfScenario"),
         "contextStats": {
             "recordedConditions": int(context.get("conditionNodeCount") or 0),
             "activeSignals": int(context.get("activeSignalCount") or 0),
@@ -890,8 +982,9 @@ def analyze_patient_knowledge_graph(
     patient_graph: Mapping[str, Any],
     patient_signals: Optional[Mapping[str, Any]] = None,
     cgm_summary: Optional[Mapping[str, Any]] = None,
+    whatif_context: Optional[Mapping[str, Any]] = None,
 ) -> Dict[str, Any]:
-    """Analyse reviewed KG evidence using authoritative patient and coverage-gated CGM signals."""
+    """Analyse reviewed KG evidence plus an optional server-validated What-If summary."""
     try:
         clinical_graph = get_clinical_knowledge_graph()
     except Exception:
@@ -920,6 +1013,7 @@ def analyze_patient_knowledge_graph(
         references,
         patient_signals=patient_signals,
         cgm_summary=cgm_summary,
+        whatif_context=whatif_context,
     )
     provider = os.getenv("KG_AI_PROVIDER", "rules").strip().casefold()
     if provider == "openai":
@@ -929,6 +1023,7 @@ def analyze_patient_knowledge_graph(
     result["activeSignals"] = list(context.get("activeSignals") or [])
     result["rankedConcepts"] = list(context.get("matchedClinicalConcepts") or [])
     result["citedSourceRefs"] = list(context.get("citedSourceRefs") or [])
+    result["whatIfScenario"] = context.get("whatIfScenario")
     if provider != "openai":
         result["recommendationDraft"] = _build_recommendation_draft(
             list(context.get("recordedConditions") or []),
@@ -943,6 +1038,21 @@ def analyze_patient_knowledge_graph(
         result["recommendationDraftProvider"] = (
             "rules" if result["recommendationDraft"] else None
         )
+    scenario_context = context.get("whatIfScenario")
+    draft = result.get("recommendationDraft")
+    if isinstance(scenario_context, Mapping) and isinstance(draft, dict):
+        base_end = scenario_context["baseline"]["endMgDl"]
+        scenario_end = scenario_context["scenario"]["endMgDl"]
+        delta = scenario_context["scenarioMinusBaselineEndMgDl"]
+        sign = "+" if delta > 0 else ""
+        note = (
+            f"Saved What-If model comparison (not clinical evidence): baseline endpoint {base_end} mg/dL, "
+            f"scenario endpoint {scenario_end} mg/dL ({sign}{delta} mg/dL) over "
+            f"{scenario_context['horizonMinutes']} minutes. This does not establish a causal event effect."
+        )
+        existing = str(draft.get("rationale") or "").strip()
+        if note not in existing:
+            draft["rationale"] = (existing + (" · " if existing else "") + note)[:1200]
     result["source"] = "neo4j-aura"
     result["createdAt"] = datetime.now(timezone.utc).isoformat()
     return result

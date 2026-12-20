@@ -1,6 +1,7 @@
 """Tests for KG-grounded What-If guardrails and the Doctor-only API."""
 from __future__ import annotations
 
+import json
 import os
 import sys
 import time
@@ -153,6 +154,35 @@ class KGGuardrailServiceTests(unittest.TestCase):
         self.assertEqual(1, result["evidence_summary"]["relationships_used"])
         self.assertTrue(any(n["rule_id"] == "COMBINED_INSULIN_ACTIVITY_COVERAGE" for n in result["notices"]))
         self.assertTrue(any(n["rule_id"] == "OBSERVATIONAL_SIGN_REVIEW" for n in result["notices"]))
+
+    def test_saved_whatif_context_returns_only_a_compact_validated_model_summary(self):
+        context = guardrails.get_saved_whatif_context(PATIENT_ID, PREDICTION_ID)
+
+        self.assertEqual(PREDICTION_ID, context["predictionId"])
+        self.assertEqual("gru", context["engine"])
+        self.assertEqual(30, context["horizonMinutes"])
+        self.assertEqual(2, context["sampleCount"])
+        self.assertEqual(["activity", "bolus"], context["eventKinds"])
+        self.assertEqual(2, context["eventCount"])
+        self.assertEqual(130.0, context["baseline"]["endMgDl"])
+        self.assertEqual(65.0, context["scenario"]["endMgDl"])
+        self.assertEqual(-65.0, context["scenarioMinusBaselineEndMgDl"])
+        serialised = json.dumps(context)
+        for forbidden in ("timestamp", "formulation", "model_sha256", "shap_explanation", '"amount"', "predicted_value"):
+            self.assertNotIn(forbidden, serialised)
+        self.assertIn("not an observed clinical response", context["interpretation"])
+
+    def test_saved_whatif_context_is_patient_bound(self):
+        with patch.object(guardrails, "_fetch_saved_prediction", return_value=_row(patient_id="P-02")):
+            with self.assertRaises(LookupError):
+                guardrails.get_saved_whatif_context(PATIENT_ID, PREDICTION_ID)
+
+    def test_saved_whatif_context_rejects_invalid_uuid_and_unsupported_engine(self):
+        with self.assertRaises(guardrails.GuardrailPredictionValidationError):
+            guardrails.get_saved_whatif_context(PATIENT_ID, "not-a-uuid")
+        with patch.object(guardrails, "_fetch_saved_prediction", return_value=_row(engine="physiology")):
+            with self.assertRaises(guardrails.GuardrailPredictionValidationError):
+                guardrails.get_saved_whatif_context(PATIENT_ID, PREDICTION_ID)
 
     def test_prediction_lookup_is_bound_to_id_and_patient(self):
         # This test exercises the real REST lookup, unlike other service tests

@@ -128,6 +128,20 @@ export interface PatientCgmWindowSummary {
   limitations: string[];
 }
 
+export interface WhatIfScenarioContext {
+  predictionId: string;
+  savedAt?: string | null;
+  engine: "gru";
+  horizonMinutes: number;
+  sampleCount: number;
+  eventKinds: string[];
+  eventCount: number;
+  baseline: { minimumMgDl: number; maximumMgDl: number; endMgDl: number };
+  scenario: { minimumMgDl: number; maximumMgDl: number; endMgDl: number };
+  scenarioMinusBaselineEndMgDl: number;
+  interpretation: string;
+}
+
 export interface PatientAnalysisResponse {
   provider: string;
   model: string | null;
@@ -137,6 +151,7 @@ export interface PatientAnalysisResponse {
   contextStats: Record<string, number>;
   safetyNote: string;
   recordedCgmWindow?: PatientCgmWindowSummary | null;
+  whatIfScenario?: WhatIfScenarioContext | null;
   activeSignals?: Array<{ code: string; label: string; matchedConcepts?: string[] }>;
   rankedConcepts?: Array<{
     name: string;
@@ -1269,7 +1284,12 @@ export function PatientKnowledgeGraphPanel({
       const result = await fetchDoctorKgEndpoint<PatientAnalysisResponse>(
         `/api/doctor/patients/${encodeURIComponent(effectivePatientId)}/knowledge-graph/analysis`,
         "POST",
-        { contract_version: "1.0" },
+        {
+          contract_version: "1.0",
+          ...(canEvaluateSelectedPrediction && selectedNode?.predictionId
+            ? { prediction_id: selectedNode.predictionId }
+            : {}),
+        },
       );
       setAnalysis(result);
     } catch (err: unknown) {
@@ -1765,9 +1785,21 @@ export function PatientKnowledgeGraphPanel({
             className="inline-flex shrink-0 items-center gap-1 rounded-xl bg-indigo-700 px-2.5 py-1.5 text-xs font-bold text-white hover:bg-indigo-800 disabled:opacity-50"
           >
             <Activity className={"h-3.5 w-3.5 " + (analysisLoading ? "animate-pulse" : "")} />
-            {analysisLoading ? "Analysing…" : analysis ? "Re-run" : "Analyse graph"}
+            {analysisLoading
+              ? "Analysing…"
+              : analysis
+              ? "Re-run"
+              : canEvaluateSelectedPrediction
+              ? "Analyse What-If + KG"
+              : "Analyse graph"}
           </button>
         </div>
+
+        {viewerRole !== "patient" && canEvaluateSelectedPrediction && !analysis?.whatIfScenario && (
+          <p className="text-[10px] leading-4 text-slate-500">
+            The selected saved What-If prediction can be included in the next KG analysis. Only its saved ID is sent; forecast values are retrieved and validated by the backend.
+          </p>
+        )}
 
         {analysisError && (
           <p role="alert" className="rounded-xl border border-rose-200 bg-rose-50 px-2.5 py-2 text-xs text-rose-800">
@@ -1778,6 +1810,26 @@ export function PatientKnowledgeGraphPanel({
         {analysis && (
           <div className="space-y-2.5 rounded-xl border border-indigo-100 bg-white p-3 text-xs">
             <p className="leading-relaxed text-slate-700">{analysis.summary}</p>
+
+            {analysis.whatIfScenario && (
+              <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-2.5 py-2 text-[10px] leading-4 text-indigo-950" data-testid="whatif-analysis-context">
+                <p className="font-semibold">Saved What-If model context · {analysis.whatIfScenario.engine.toUpperCase()}</p>
+                <p>
+                  {analysis.whatIfScenario.eventKinds.length
+                    ? analysis.whatIfScenario.eventKinds.join(", ")
+                    : "Saved scenario"}{" "}
+                  · {analysis.whatIfScenario.eventCount} event(s) · {analysis.whatIfScenario.horizonMinutes}-minute forecast
+                </p>
+                <p>
+                  Baseline endpoint {analysis.whatIfScenario.baseline.endMgDl.toFixed(1)} → scenario endpoint{" "}
+                  {analysis.whatIfScenario.scenario.endMgDl.toFixed(1)} mg/dL
+                  {" "}({formatSignedMgDl(analysis.whatIfScenario.scenarioMinusBaselineEndMgDl)})
+                </p>
+                <p className="mt-1 text-indigo-800">
+                  Model output only—not an observed response or evidence that a planned event caused the difference.
+                </p>
+              </div>
+            )}
 
             {analysis.recordedCgmWindow && (
               <div className="rounded-lg border border-slate-200 bg-slate-50/70 px-2.5 py-2 text-[10px] leading-4 text-slate-700" data-testid="cgm-analysis-window">

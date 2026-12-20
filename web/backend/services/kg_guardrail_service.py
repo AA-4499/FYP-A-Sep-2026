@@ -251,6 +251,86 @@ def _scenario_event_kinds(output: Mapping[str, Any]) -> Tuple[set[str], List[Dic
     return kinds, normalised
 
 
+def _load_validated_saved_prediction(patient_id: str, raw_prediction_id: Any) -> Dict[str, Any]:
+    """Load and validate one patient-bound GRU What-If snapshot from Supabase."""
+    try:
+        prediction_id = str(uuid.UUID(str(raw_prediction_id)))
+    except (ValueError, TypeError, AttributeError):
+        raise GuardrailPredictionValidationError("prediction_id must be a valid UUID.") from None
+
+    row = _fetch_saved_prediction(str(patient_id), prediction_id)
+    if str(row.get("id") or "") != prediction_id or str(row.get("patient_id") or "") != str(patient_id):
+        raise LookupError("No saved prediction matches this patient and prediction ID.")
+    if str(row.get("engine") or "") != SUPPORTED_ENGINE:
+        raise GuardrailPredictionValidationError("Only saved GRU What-If predictions are supported.")
+
+    model_sha = str(row.get("model_sha256") or "").casefold()
+    output = _json_object(row.get("output"), "forecast")
+    if (
+        str(output.get("patient_id") or "") != str(patient_id)
+        or str(output.get("model_sha256") or "").casefold() != model_sha
+        or not _HEX_SHA256.fullmatch(model_sha)
+    ):
+        raise GuardrailPredictionValidationError(
+            "The saved prediction's patient ID or model digest is inconsistent."
+        )
+    if output.get("scenario_enabled") is not True:
+        raise GuardrailPredictionValidationError("The saved prediction does not contain an applied What-If scenario.")
+
+    baseline, scenario, horizons = _validated_points(output)
+    if not horizons:
+        raise GuardrailPredictionValidationError("The saved prediction contains no future forecast horizons.")
+    event_kinds, scenario_events = _scenario_event_kinds(output)
+    return {
+        "prediction_id": prediction_id,
+        "row": row,
+        "output": output,
+        "baseline": baseline,
+        "scenario": scenario,
+        "horizons": horizons,
+        "event_kinds": event_kinds,
+        "scenario_events": scenario_events,
+    }
+
+
+def get_saved_whatif_context(patient_id: str, prediction_id: str) -> Dict[str, Any]:
+    """Return compact model-only context from one validated saved prediction.
+
+    Raw forecast points, event amounts, insulin details, SHAP values and model
+    digests are deliberately excluded. This is not clinical evidence or a causal
+    treatment-effect estimate.
+    """
+    saved = _load_validated_saved_prediction(patient_id, prediction_id)
+    baseline = saved["baseline"][1:]
+    scenario = saved["scenario"][1:]
+    row = saved["row"]
+
+    def _trajectory_summary(values: List[float]) -> Dict[str, float]:
+        return {
+            "minimumMgDl": round(min(values), 1),
+            "maximumMgDl": round(max(values), 1),
+            "endMgDl": round(values[-1], 1),
+        }
+
+    saved_at = row.get("created_at")
+    return {
+        "predictionId": saved["prediction_id"],
+        "savedAt": str(saved_at)[:64] if isinstance(saved_at, str) and saved_at.strip() else None,
+        "engine": SUPPORTED_ENGINE,
+        "horizonMinutes": int(saved["horizons"][-1]),
+        "sampleCount": len(saved["horizons"]),
+        "eventKinds": sorted(str(kind) for kind in saved["event_kinds"] if kind in {"meal", "bolus", "activity"}),
+        "eventCount": len(saved["scenario_events"]),
+        "baseline": _trajectory_summary(baseline),
+        "scenario": _trajectory_summary(scenario),
+        "scenarioMinusBaselineEndMgDl": round(scenario[-1] - baseline[-1], 1),
+        "interpretation": (
+            "Saved model comparison only. It is not an observed clinical response, "
+            "proof that a planned event caused the difference, or treatment advice."
+        ),
+    }
+
+
 def _resolve_references() -> Dict[str, Dict[str, Any]]:
     payload = get_clinical_knowledge_sources()
     raw = payload.get("references") if isinstance(payload, Mapping) else None
@@ -393,46 +473,27 @@ def evaluate_whatif_guardrails(patient_id: str, payload: Mapping[str, Any]) -> D
         raise GuardrailPredictionValidationError("Provide a JSON object.")
     if payload.get("contract_version") != CONTRACT_VERSION:
         raise GuardrailPredictionValidationError("Unsupported guardrail contract version.")
-    raw_prediction_id = payload.get("prediction_id")
-    try:
-        prediction_id = str(uuid.UUID(str(raw_prediction_id)))
-    except (ValueError, TypeError, AttributeError):
-        raise GuardrailPredictionValidationError("prediction_id must be a valid UUID.") from None
     unexpected = set(payload.keys()) - {"contract_version", "prediction_id"}
     if unexpected:
         raise GuardrailPredictionValidationError(
             "v1 accepts only contract_version and prediction_id; forecast and SHAP values must come from the saved snapshot."
         )
 
-    row = _fetch_saved_prediction(str(patient_id), prediction_id)
-    if str(row.get("id") or "") != prediction_id or str(row.get("patient_id") or "") != str(patient_id):
-        raise LookupError("No saved prediction matches this patient and prediction ID.")
-    if str(row.get("engine") or "") != SUPPORTED_ENGINE:
-        raise GuardrailPredictionValidationError("Only saved GRU What-If predictions are supported.")
-    model_sha = str(row.get("model_sha256") or "").casefold()
-    output = _json_object(row.get("output"), "forecast")
-    if (
-        str(output.get("patient_id") or "") != str(patient_id)
-        or str(output.get("model_sha256") or "").casefold() != model_sha
-        or not _HEX_SHA256.fullmatch(model_sha)
-    ):
-        raise GuardrailPredictionValidationError(
-            "The saved prediction's patient ID or model digest is inconsistent."
-        )
-    if output.get("scenario_enabled") is not True:
-        raise GuardrailPredictionValidationError("The saved prediction does not contain an applied What-If scenario.")
-
-    baseline, scenario, horizons = _validated_points(output)
-    if not horizons:
-        raise GuardrailPredictionValidationError("The saved prediction contains no future forecast horizons.")
+    saved = _load_validated_saved_prediction(str(patient_id), payload.get("prediction_id"))
+    prediction_id = saved["prediction_id"]
+    row = saved["row"]
+    output = saved["output"]
+    baseline = saved["baseline"]
+    scenario = saved["scenario"]
+    horizons = saved["horizons"]
+    event_kinds = saved["event_kinds"]
+    scenario_events = saved["scenario_events"]
 
     patient = get_patient(str(patient_id))
     if not patient:
         raise LookupError("The authoritative patient record was not found.")
     clinical_graph = get_clinical_knowledge_graph()
     references = _resolve_references()
-
-    event_kinds, scenario_events = _scenario_event_kinds(output)
     future_values = scenario[1:]
     minimum = min(future_values)
     maximum = max(future_values)

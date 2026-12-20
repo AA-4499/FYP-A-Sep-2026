@@ -407,12 +407,26 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
         self.assertEqual(len(graph["elements"]["edges"]), graph["stats"]["total_edges"])
         self.assertFalse(hasattr(history_kg, "GraphDatabase"))
 
-        # Verify knowledge_graph_analysis_service remains unaffected (only reads kind == 'condition')
+        # Compare with the same composed graph after removing only the model-context
+        # edges. Existing ontology nodes may already carry citations, so the invariant
+        # is that the SHAP annotations do not change ranked clinical concepts or refs.
+        without_model_context = {
+            **graph,
+            "elements": {
+                **graph["elements"],
+                "edges": [
+                    edge for edge in graph["elements"]["edges"]
+                    if (edge.get("data") or {}).get("evidenceStatus") != "model_attribution"
+                ],
+            },
+        }
         with patch("services.knowledge_graph_analysis_service.get_clinical_knowledge_graph", return_value=concepts):
             analysis = kg_analysis.analyze_patient_knowledge_graph(graph)
+            baseline_analysis = kg_analysis.analyze_patient_knowledge_graph(without_model_context)
         self.assertEqual(1, analysis["contextStats"]["recordedConditions"])
         self.assertEqual(["Type 2 Diabetes"], [c["name"] for c in analysis["rankedConcepts"]])
-        self.assertEqual([], analysis["citedSourceRefs"], "Model-attribution context must not enter clinical evidence citations")
+        self.assertEqual(baseline_analysis["citedSourceRefs"], analysis["citedSourceRefs"])
+        self.assertEqual(baseline_analysis["rankedConcepts"], analysis["rankedConcepts"])
 
 
 class PredictionHistoryKgRbacTests(unittest.TestCase):

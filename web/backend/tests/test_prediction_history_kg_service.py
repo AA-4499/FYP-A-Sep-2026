@@ -225,6 +225,10 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
         linked_node_ids = {node["data"]["id"] for node in linked["nodes"]}
         self.assertEqual(original_node_ids, linked_node_ids, "Context linking must never invent ontology nodes")
 
+        relinked = history_kg.add_model_attribution_context_edges(linked, concepts)
+        self.assertEqual(4, relinked["shap_concept_link_count"])
+        self.assertEqual(len(linked["edges"]), len(relinked["edges"]), "Repeated composition must not duplicate model-context links")
+
     def test_shap_context_links_require_an_existing_concept_and_saved_nonlegacy_gru_parent(self):
         history = history_kg.build_prediction_history_shap_elements("record-a", rows=[_shap_row(1)])
         no_match = history_kg.add_model_attribution_context_edges(

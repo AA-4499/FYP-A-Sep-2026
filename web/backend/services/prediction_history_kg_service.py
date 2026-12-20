@@ -443,7 +443,14 @@ def add_model_attribution_context_edges(
         for edge in edges
         if isinstance(edge, Mapping) and isinstance(edge.get("data"), Mapping)
     }
-    link_count = 0
+    link_count = sum(
+        1
+        for edge in edges
+        if isinstance(edge, Mapping)
+        and isinstance(edge.get("data"), Mapping)
+        and edge["data"].get("status") == "model_attribution"
+        and edge["data"].get("modelAttributionOnly") is True
+    )
 
     for shap_node in nodes:
         if not isinstance(shap_node, Mapping) or not isinstance(shap_node.get("data"), Mapping):

@@ -401,8 +401,8 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
             if edge["data"].get("evidenceStatus") == "model_attribution"
         ]
         self.assertEqual(4, len(model_context_edges))
-        self.assertTrue(all(edge["data"]["sourceRefs"] == [] for edge in model_context_edges))
-        self.assertTrue(all(edge["data"]["modelAttributionOnly"] is True for edge in model_context_edges))
+        self.assertTrue(all(edge["sourceRefs"] == [] for edge in model_context_edges))
+        self.assertTrue(all(edge["modelAttributionOnly"] is True for edge in model_context_edges))
         self.assertEqual(len(graph["elements"]["nodes"]), graph["stats"]["total_nodes"])
         self.assertEqual(len(graph["elements"]["edges"]), graph["stats"]["total_edges"])
         self.assertFalse(hasattr(history_kg, "GraphDatabase"))

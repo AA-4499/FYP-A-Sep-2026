@@ -59,3 +59,18 @@ Official source: [ADA 2027 Section 5](https://doi.org/10.2337/dc27-S005). The pu
 **Use restriction:** the article page states that all rights are reserved, expressly including text/data mining, AI training and similar technologies. For that reason, this reference is retained for bibliographic discovery only as `catalogued_not_mapped_in_v1`. It is deliberately excluded from the relationship matrix/catalogue and from the AI evidence/citation pathway. Do not copy its text, transfer extracted effect estimates to model features or prompts, or use it for AI training unless the team obtains and records an applicable permission or a supervisor/library determination of permitted use.
 
 This record is not a patient-specific effect coefficient, a prescription or clinical approval. The existing Physical Activity relationship remains `candidate_for_review` and continues to cite only the currently mapped guidelines [25], [30] and [31] in v1.
+
+
+## Reference [33] — after-meal blood-glucose prediction dataset (catalogued, not mapped)
+
+**Repository record:** Benzir Ahmed, A. K. Obidul Huq, Mohammed Eunus Ali, Mohammad Masud, and Mahmuda Naznin. *After-meal blood glucose level prediction data for type-2 prediabetic and diabetic patients*. Mendeley Data, Version 1, published 25 September 2025. DOI: [10.17632/yf9kpds2ny.1](https://doi.org/10.17632/yf9kpds2ny.1). [Mendeley Data record](https://data.mendeley.com/datasets/yf9kpds2ny/1). Declared licence: **CC BY 4.0**.
+
+**Dataset description:** the repository page reports five participants (four diabetic and one pre-diabetic), 902 meal samples, 23 predictor features and a blood-glucose target measured two hours after a meal. The predictors are described as six profile fields, nine medication fields, six meal fields, exercise duration and pre-meal blood glucose. The article explains that exercise activity type, time and duration were manually logged, but only exercise duration is included as an input feature in the 23-feature model-ready data. The study uses a six-hour pre-reading exercise window.
+
+**Cohort inconsistency:** the related 2024 *Heliyon* paper, *After-meal blood glucose level prediction for type-2 diabetic patients*, describes five T2DM participants, while the 2025 Mendeley repository record says four diabetic and one pre-diabetic participant. Preserve both statements in documentation; do not silently reconcile them. The cohort's exact disease composition needs author clarification before clinical use.
+
+**Small-sample / leakage concern:** 902 rows are repeated meal observations from only five people. They are not 902 independent participants. Any future model experiment must split by participant rather than randomly splitting rows; otherwise measurements from the same people may leak across training and evaluation. This dataset cannot by itself establish a generalisable exercise response or causal effect.
+
+**File-level gate:** no data files were downloaded or parsed in this review. Exact filenames, columns, participant IDs, units, missingness, duplicate records and row-level consistency remain unknown. The public catalogue view available during this pass exposed the dataset description and licence but not a file-level schema. Before even an exploratory import, inspect the downloaded files and reconcile their schema against the 23-predictor description and source-paper preprocessing.
+
+**Decision:** retain as `catalogued_not_mapped_in_v1`. It is not attached to any relationship, not an AI evidence citation and not an input to the What-If model. The declared CC BY 4.0 licence is recorded, but it does not resolve the scientific limitations or cohort inconsistency.

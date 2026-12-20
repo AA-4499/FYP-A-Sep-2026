@@ -418,6 +418,20 @@
       "v1_usage": "catalogued_not_mapped_in_v1",
       "firstPublishedOnlineYear": 2024,
       "note": "Potentially relevant to the acute Physical Activity → Type 2 Diabetes relationship because it reviews single-session continuous aerobic, interval aerobic and resistance exercise studies. The publisher's article page states that all rights are reserved, including text and data mining, AI training and similar technologies. This record is retained for bibliographic discovery only and is deliberately not attached to the v1 evidence matrix or available as an AI evidence citation. Do not copy article text, use extracted estimates in model training or AI prompts, or promote an edge based on this source unless the team obtains and records the appropriate permission or a supervisor/library determination of permitted use."
+    },
+    {
+      "ref": "[33]",
+      "authors": "Benzir Ahmed, A. K. Obidul Huq, Mohammed Eunus Ali, Mohammad Masud, and Mahmuda Naznin",
+      "title": "After-meal blood glucose level prediction data for type-2 prediabetic and diabetic patients",
+      "publication": "Mendeley Data",
+      "year": 2025,
+      "details": "Version 1; published 25 September 2025; 902 repeated meal observations from five participants",
+      "doi": "10.17632/yf9kpds2ny.1",
+      "url": "https://doi.org/10.17632/yf9kpds2ny.1",
+      "kind": "research dataset",
+      "license": "CC BY 4.0",
+      "v1_usage": "catalogued_not_mapped_in_v1",
+      "note": "The Mendeley repository record reports five participants (four diabetic and one pre-diabetic), 902 meal observations, 23 predictor features plus a two-hour post-meal blood-glucose target. The associated Heliyon 2024 article describes five Type 2 diabetes participants, so the disease composition is inconsistent between the dataset record and paper and needs author clarification. The paper says exercise logs recorded activity type, time and duration, but its 23-feature model-ready set uses exercise duration as the only exercise feature (within a six-hour pre-reading window). The 902 rows are repeated observations from five people, not 902 independent participants. No downloadable dataset file has been inspected in this pass, so exact column names, participant IDs, units, missingness and row-level consistency remain unverified. Retain as a bibliographic/discovery lead only; do not map it to a clinical relationship or use it for model training until cohort provenance, file schema, participant-wise validation and suitability are confirmed."
     }
   ]
 }

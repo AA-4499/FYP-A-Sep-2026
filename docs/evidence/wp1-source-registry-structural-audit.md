@@ -7,7 +7,7 @@
 
 ## 1. Scope and important limitation
 
-This audit checks the relationship matrix, concept catalogue, relationship seed catalogue and bibliography as checked into the repository. It is a structural integrity and citation-metadata review, with selected publisher/abstract spot-checks. It is **not** a full-text review of all 32 sources, a clinical sign-off, permission to reproduce publisher content, or proof that the live Aura graph matches the package.
+This audit checks the relationship matrix, concept catalogue, relationship seed catalogue and bibliography as checked into the repository. It is a structural integrity and citation-metadata review, with selected publisher/abstract spot-checks. It is **not** a full-text review of all 33 sources, a clinical sign-off, permission to reproduce publisher content, or proof that the live Aura graph matches the package.
 
 All 42 proposed relationships remain `candidate_for_review`. This audit promotes **zero** relationships and makes no changes to live Aura.
 
@@ -24,7 +24,7 @@ Package root:
 | Evidence review matrix | 42 rows |
 | Unique subject/predicate/object triples | 42 (no duplicates) |
 | Predicate types | 15 |
-| Bibliography records | 32 |
+| Bibliography records | 33 |
 | Distinct source IDs attached to matrix rows | 27 |
 | Attached source IDs missing from bibliography | 0 |
 | Attached source IDs not marked `used` | 0 |
@@ -32,12 +32,12 @@ Package root:
 | Current edge review statuses | 42 `candidate_for_review`, 0 reviewed |
 | Type 1-only references attached to a Type 2 edge | 0 |
 
-The 32 bibliography records have these usage classifications:
+The 33 bibliography records have these usage classifications:
 
 | `v1_usage` | Count | Meaning |
 |---|---:|---|
 | `used` | 27 | Attached to at least one of the 42 v1 relationship rows |
-| `catalogued_not_mapped_in_v1` | 4 | Retained in the wider project bibliography but not used by a v1 edge ([5], [8], [14], [32]) |
+| `catalogued_not_mapped_in_v1` | 5 | Retained in the wider project bibliography but not used by a v1 edge ([5], [8], [14], [32], [33]) |
 | `excluded_from_v1` | 1 | Explicitly excluded from v1 evidence mapping ([16]) |
 
 The structural regression is now automated in `web/backend/tests/test_clinical_knowledge_sources.py`. It verifies matrix/catalogue parity down to exact source IDs and evidence notes, unique triples, concept endpoints, source resolution, usage classification and exclusion of Type 1 sources [8] and [16]. [CI #310](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50503325297) passed with **246 backend tests**, **310 frontend tests**, TypeScript and frontend build successful. A follow-up hardening additionally checks exact evidence-note and source-list parity and is covered by CI #314. The 20 December follow-up also verifies the 31-record registry and the Physical Activity row's explicit [31] source mapping; [CI #320](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50640615194) passed with **246 backend tests**, **310 frontend tests**, TypeScript and production build successful.
@@ -51,6 +51,16 @@ Reference [30] is the ADA 2026 Standards of Care Section 5 source added for the 
 The 2027 guideline recommends assessing baseline physical activity and sedentary time (recommendation 5.32), gives adult aerobic-activity guidance (recommendation 5.34), and states that structured exercise training improves glycaemia and insulin sensitivity in Type 2 diabetes. It also describes clinically meaningful A1C reductions without significant weight loss and notes that exercise prescriptions should be individualized to diabetes type, age, comorbidities, technology, treatment plan, functional capacity and hypoglycaemia risk ([official ADA article](https://diabetesjournals.org/care/article/50/Supplement_1/S95/173034/5-Facilitating-Positive-Health-Behaviors-and-Well-being-to-Improve-Health-Outcomes-Standards-of-Care-in-Diabetes-2027)).
 
 This is guideline-level support for a general management relationship. The guideline does **not** supply a universal glucose change per exercise session or a single model coefficient. Any quantitative exercise-effect feature must be grounded in primary intervention studies and must retain cohort, diabetes type, modality, intensity, duration, baseline state, outcome definition, effect estimate, uncertainty and hypoglycaemia context. Keep the edge at `candidate_for_review` until the exact claim and source terms have been reviewed.
+
+### Reference [33] — after-meal blood-glucose prediction dataset (catalogued, not mapped)
+
+**Dataset record:** *After-meal blood glucose level prediction data for type-2 prediabetic and diabetic patients*, Mendeley Data, Version 1, published **25 September 2025**, DOI [10.17632/yf9kpds2ny.1](https://doi.org/10.17632/yf9kpds2ny.1). The repository record declares **CC BY 4.0** and reports five participants (four diabetic and one pre-diabetic), **902 repeated meal observations**, 23 predictor features and a two-hour post-meal blood-glucose target ([Mendeley Data record](https://data.mendeley.com/datasets/yf9kpds2ny/1)).
+
+**Cohort discrepancy:** the associated 2024 *Heliyon* article describes five people with Type 2 diabetes, whereas the 2025 dataset repository description says four diabetic participants and one pre-diabetic participant. Preserve this disagreement rather than silently choosing one account; author clarification is required before clinical interpretation ([article record](https://pmc.ncbi.nlm.nih.gov/articles/PMC11015419/)).
+
+**Exercise-field limitation:** the paper says activity logs captured exercise type, time and duration, but the 23-feature model-ready dataset uses exercise duration as the only exercise predictor, within a six-hour pre-reading window. The 902 records are repeated observations from five people, not 902 independent participants.
+
+**File/schema limitation:** no data file was downloaded or parsed during this catalogue pass. Exact file names, column names, participant identifiers, units, missingness and row-level consistency have not been verified. Any later exploratory analysis must use participant-wise splits to avoid leakage between repeated observations. Despite the declared CC BY 4.0 licence, the small cohort and metadata discrepancy make this unsuitable as a stand-alone generalisable exercise-effect training set. Reference [33] is therefore **catalogued for discovery only** and is not mapped to the Physical Activity edge or AI evidence path in v1.
 
 ### Reference [32] — acute exercise meta-analysis retained but not mapped
 
@@ -100,3 +110,6 @@ The structural test reads checked-in files only. It does not connect to Neo4j Au
 
 
 **20 December 2026 — restricted acute-exercise source catalogued:** bibliography reference [32] records de Almeida et al., *Brazilian Journal of Physical Therapy* 2025;29(1):101146, DOI 10.1016/j.bjpt.2024.101146. The publisher notice reserves text/data mining and AI-training uses. Reference [32] is therefore catalogued-not-mapped, intentionally absent from the relationship catalogue/matrix and ineligible as AI evidence unless permissions are checked and documented. The structural counts are now **32 bibliography records**, **27 attached/used source IDs**, **4 catalogued-not-mapped entries** and **1 excluded source**; all 42 relationships remain candidates. This is bibliographic discovery only, not a model input.
+
+
+**20 December 2026 — Mendeley after-meal dataset catalogued for discovery:** reference [33], DOI 10.17632/yf9kpds2ny.1, is declared CC BY 4.0 and reports 902 meal observations from five participants with 23 predictor features plus a two-hour post-meal glucose target. The Mendeley record says four diabetic and one pre-diabetic participant; the associated 2024 article describes five T2DM participants. The discrepancy requires author clarification. Exercise logs recorded type/time/duration, but duration is the only exercise variable in the 23-feature model-ready set. No dataset files were downloaded or parsed; exact schema and participant IDs remain unverified. The source is catalogue-only and not used for model training or KG evidence. Counts: **33 bibliography records**, **27 attached/used source IDs**, **5 catalogued-not-mapped entries**, **1 excluded source**.

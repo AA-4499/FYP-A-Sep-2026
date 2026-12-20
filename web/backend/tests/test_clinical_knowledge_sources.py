@@ -43,8 +43,8 @@ class ClinicalKnowledgeSourcesServiceTests(unittest.TestCase):
     def test_reads_checked_in_bibliography_and_calculates_digest(self):
         result = source_service.get_clinical_knowledge_sources()
         self.assertEqual("repository-bibliography", result["source"])
-        self.assertEqual(33, result["totalReferences"])
-        self.assertEqual(33, len(result["references"]))
+        self.assertEqual(34, result["totalReferences"])
+        self.assertEqual(34, len(result["references"]))
         self.assertRegex(result["sha256"], r"^[a-f0-9]{64}$")
         self.assertEqual("[1]", result["references"][0]["ref"])
         current_activity_guideline = next(item for item in result["references"] if item["ref"] == "[31]")
@@ -71,13 +71,18 @@ class ClinicalKnowledgeSourcesServiceTests(unittest.TestCase):
 
         self.assertEqual("t2dm-medical-kg-v1", concepts["schemaVersion"])
         self.assertEqual(concepts["schemaVersion"], relationships["schemaVersion"])
-        self.assertEqual(33, len(bibliography))
+        self.assertEqual(34, len(bibliography))
         self.assertEqual("used", bibliography["[31]"]["v1_usage"])
         self.assertEqual("catalogued_not_mapped_in_v1", bibliography["[32]"]["v1_usage"])
         self.assertEqual("10.1016/j.bjpt.2024.101146", bibliography["[32]"]["doi"])
         self.assertEqual("catalogued_not_mapped_in_v1", bibliography["[33]"]["v1_usage"])
         self.assertEqual("10.17632/yf9kpds2ny.1", bibliography["[33]"]["doi"])
         self.assertEqual("CC BY 4.0", bibliography["[33]"]["license"])
+        self.assertEqual("catalogued_not_mapped_in_v1", bibliography["[34]"]["v1_usage"])
+        self.assertEqual("10.13026/hv8f-3w60", bibliography["[34]"]["doi"])
+        self.assertEqual("CC BY 4.0", bibliography["[34]"]["license"])
+        self.assertIn("healthy, predominantly physically active sporting population", bibliography["[34]"]["note"])
+        self.assertIn("participant ID", bibliography["[34]"]["note"])
         self.assertIn("four diabetic and one pre-diabetic", bibliography["[33]"]["note"])
         self.assertIn("five Type 2 diabetic and prediabetic participants", bibliography["[33]"]["note"])
         self.assertEqual(37, len(concept_names))
@@ -103,6 +108,7 @@ class ClinicalKnowledgeSourcesServiceTests(unittest.TestCase):
         self.assertIn("[31]", activity_source_refs)
         self.assertNotIn("[32]", activity_source_refs, "Publisher-restricted source must remain outside v1 AI evidence pending permission review")
         self.assertNotIn("[33]", activity_source_refs, "Five-person repeated-measures dataset must remain outside v1 clinical evidence pending cohort/file review")
+        self.assertNotIn("[34]", activity_source_refs, "Healthy-cohort CGM/activity dataset must remain outside T2DM clinical evidence")
         self.assertEqual("candidate_for_review", physical_activity_rows[0]["reviewStatus"])
         matrix_triples = [triple(row) for row in matrix]
         catalog_triples = [triple(row) for row in catalog]

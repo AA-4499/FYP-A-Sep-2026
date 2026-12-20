@@ -7,7 +7,7 @@
 
 ## 1. Scope and important limitation
 
-This audit checks the relationship matrix, concept catalogue, relationship seed catalogue and bibliography as checked into the repository. It is a structural integrity and citation-metadata review, with selected publisher/abstract spot-checks. It is **not** a full-text review of all 33 sources, a clinical sign-off, permission to reproduce publisher content, or proof that the live Aura graph matches the package.
+This audit checks the relationship matrix, concept catalogue, relationship seed catalogue and bibliography as checked into the repository. It is a structural integrity and citation-metadata review, with selected publisher/abstract spot-checks. It is **not** a full-text review of all 34 sources, a clinical sign-off, permission to reproduce publisher content, or proof that the live Aura graph matches the package.
 
 All 42 proposed relationships remain `candidate_for_review`. This audit promotes **zero** relationships and makes no changes to live Aura.
 
@@ -24,7 +24,7 @@ Package root:
 | Evidence review matrix | 42 rows |
 | Unique subject/predicate/object triples | 42 (no duplicates) |
 | Predicate types | 15 |
-| Bibliography records | 33 |
+| Bibliography records | 34 |
 | Distinct source IDs attached to matrix rows | 27 |
 | Attached source IDs missing from bibliography | 0 |
 | Attached source IDs not marked `used` | 0 |
@@ -32,12 +32,12 @@ Package root:
 | Current edge review statuses | 42 `candidate_for_review`, 0 reviewed |
 | Type 1-only references attached to a Type 2 edge | 0 |
 
-The 33 bibliography records have these usage classifications:
+The 34 bibliography records have these usage classifications:
 
 | `v1_usage` | Count | Meaning |
 |---|---:|---|
 | `used` | 27 | Attached to at least one of the 42 v1 relationship rows |
-| `catalogued_not_mapped_in_v1` | 5 | Retained in the wider project bibliography but not used by a v1 edge ([5], [8], [14], [32], [33]) |
+| `catalogued_not_mapped_in_v1` | 6 | Retained in the wider project bibliography but not used by a v1 edge ([5], [8], [14], [32], [33], [34]) |
 | `excluded_from_v1` | 1 | Explicitly excluded from v1 evidence mapping ([16]) |
 
 The structural regression is now automated in `web/backend/tests/test_clinical_knowledge_sources.py`. It verifies matrix/catalogue parity down to exact source IDs and evidence notes, unique triples, concept endpoints, source resolution, usage classification and exclusion of Type 1 sources [8] and [16]. [CI #310](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50503325297) passed with **246 backend tests**, **310 frontend tests**, TypeScript and frontend build successful. A follow-up hardening additionally checks exact evidence-note and source-list parity and is covered by CI #314. The 20 December follow-up also verifies the 31-record registry and the Physical Activity row's explicit [31] source mapping; [CI #320](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50640615194) passed with **246 backend tests**, **310 frontend tests**, TypeScript and production build successful.
@@ -53,6 +53,16 @@ The 2027 guideline recommends assessing baseline physical activity and sedentary
 This is guideline-level support for a general management relationship. The guideline does **not** supply a universal glucose change per exercise session or a single model coefficient. Any quantitative exercise-effect feature must be grounded in primary intervention studies and must retain cohort, diabetes type, modality, intensity, duration, baseline state, outcome definition, effect estimate, uncertainty and hypoglycaemia context. Keep the edge at `candidate_for_review` until the exact claim and source terms have been reviewed.
 
 ### Reference [33] — after-meal blood-glucose prediction dataset (catalogued, not mapped)
+### Reference [34] — BUT CGM multimodal healthy-cohort dataset (catalogued, not mapped)
+
+**Dataset record:** Šaclová and colleagues, *Brno University of Technology Continuous Glycaemia, ECG, Activity and Food Intake Database (BUT CGM)*, PhysioNet version 1.0.0, published **2 November 2026**, DOI [10.13026/hv8f-3w60](https://doi.org/10.13026/hv8f-3w60). The repository declares open access under **CC BY 4.0** ([PhysioNet record](https://physionet.org/content/but-cgm/1.0.0/)).
+
+**Cohort and modalities:** 60 participants from a healthy, predominantly physically active sporting population were monitored for approximately 10 days. The dataset combines Dexcom G7 interstitial glucose every five minutes, ECG, accelerometry, free-living sports activity, steps, sleep, meal logging and laboratory CPET with ventilatory thresholds (VT1/VT2). The documented activity file includes activity type, date/time, duration and time spent in CPET-derived training zones; its Note distinguishes basic, tempo and interval activity ([Methods and Data Description](https://physionet.org/content/but-cgm/1.0.0/)).
+
+**Repeat-record and leakage caveat:** the database contains **65 measurement records from 60 unique participants**. Participants 154 and 155 were measured four and three times respectively, and the same CPET result is reused across each participant's measurement folders. Machine-learning splits must group all records by the first three digits of the six-digit folder ID (participant ID); random record-level splitting would leak repeated-person information. Participant-specific date shifting preserves within-person timing but does not preserve temporal alignment between participants.
+
+**Missingness and suitability:** five people did not complete CPET during the measurement period and CPET data are missing for six participants; some CGM and self-reported food data may also be missing or inaccurate, and smartwatch activity can differ from daily questionnaires. This is a valuable open dataset for exploratory CGM/activity/meal time-alignment, exercise-intensity annotation and healthy-cohort physiology checks. However, it is **not a T2DM cohort** and cannot by itself train/validate a T2DM-specific exercise effect or support a clinical T2DM KG relationship. It remains **catalogued for discovery only** and is not mapped to any v1 relationship or AI evidence path. The public record documents the file structure; no files have been downloaded or parsed in this repository task.
+
 
 **Dataset record:** *After-meal blood glucose level prediction data for type-2 prediabetic and diabetic patients*, Mendeley Data, Version 1, published **25 September 2025**, DOI [10.17632/yf9kpds2ny.1](https://doi.org/10.17632/yf9kpds2ny.1). The repository record declares **CC BY 4.0** and reports five participants (four diabetic and one pre-diabetic), **902 repeated meal observations**, 23 predictor features and a two-hour post-meal blood-glucose target ([Mendeley Data record](https://data.mendeley.com/datasets/yf9kpds2ny/1)).
 
@@ -113,3 +123,6 @@ The structural test reads checked-in files only. It does not connect to Neo4j Au
 
 
 **20 December 2026 — Mendeley after-meal dataset catalogued for discovery:** reference [33], DOI 10.17632/yf9kpds2ny.1, is declared CC BY 4.0 and reports 902 meal observations from five participants with 23 predictor features plus a two-hour post-meal glucose target. The Mendeley record gives a four-diabetic/one-pre-diabetic breakdown; the associated 2024 article describes five Type 2 diabetic and prediabetic participants without independently confirming that exact split. The file-level participant labels remain to be checked. Exercise logs recorded type/time/duration, but duration is the only exercise variable in the 23-feature model-ready set. No dataset files were downloaded or parsed; exact schema and participant IDs remain unverified. The source is catalogue-only and not used for model training or KG evidence. Counts: **33 bibliography records**, **27 attached/used source IDs**, **5 catalogued-not-mapped entries**, **1 excluded source**.
+
+
+**20 December 2026 — BUT CGM healthy-cohort resource catalogued:** reference [34], DOI 10.13026/hv8f-3w60, is an open-access PhysioNet dataset under CC BY 4.0. It combines 5-minute Dexcom G7 interstitial glucose with free-living activity, meals, sleep, steps and CPET intensity zones in 60 healthy active participants. It has 65 measurement records from 60 unique people because two participants were measured repeatedly; the repository explicitly recommends participant-level splits. It is suitable for exploratory multimodal alignment/healthy-physiology checks, not T2DM training or a clinical KG edge. No files were downloaded or parsed. Counts: **34 bibliography records**, **27 attached/used source IDs**, **6 catalogue-only entries**, **1 excluded source**.

@@ -432,6 +432,20 @@
       "license": "CC BY 4.0",
       "v1_usage": "catalogued_not_mapped_in_v1",
       "note": "The Mendeley repository record reports five participants (four diabetic and one pre-diabetic), 902 meal observations, 23 predictor features plus a two-hour post-meal blood-glucose target. The related Heliyon 2024 paper's methods describe five Type 2 diabetic and prediabetic participants; this is broadly consistent with the repository description but does not independently confirm the exact four-plus-one breakdown. Treat the 4/1 split as repository-reported until participant labels can be checked in the downloadable files. The paper says exercise logs recorded activity type, time and duration, but its 23-feature model-ready set uses exercise duration as the only exercise feature (within a six-hour pre-reading window). The 902 rows are repeated observations from five people, not 902 independent participants. No downloadable dataset file has been inspected in this pass, so exact column names, participant IDs, units, missingness and row-level consistency remain unverified. Retain as a bibliographic/discovery lead only; do not map it to a clinical relationship or use it for model training until cohort provenance, file schema, participant-wise validation and suitability are confirmed."
+    },
+    {
+      "ref": "[34]",
+      "authors": "Lucie Šaclová, Andrea Nemcova, Tobiáš Goldschmidt, Martin Kralik, Daniela Chlíbková, Lukas Smital, Radovan Smisek, and Jaromír Hubálek",
+      "title": "Brno University of Technology Continuous Glycaemia, ECG, Activity and Food Intake Database (BUT CGM)",
+      "publication": "PhysioNet",
+      "year": 2026,
+      "details": "Version 1.0.0; published 2 November 2026; 60 participants, 65 measurement records; approximately 10-day free-living recordings",
+      "doi": "10.13026/hv8f-3w60",
+      "url": "https://doi.org/10.13026/hv8f-3w60",
+      "kind": "research dataset",
+      "license": "CC BY 4.0",
+      "v1_usage": "catalogued_not_mapped_in_v1",
+      "note": "Open-access PhysioNet dataset from a healthy, predominantly physically active sporting population, not a T2DM cohort. It combines Dexcom G7 interstitial glucose recorded every five minutes, single-lead ECG, accelerometry, sports activities, daily steps, meals, sleep and CPET with VT1/VT2 thresholds. The documented activity files include activity type/date/time/duration and time in CPET-derived training zones; the Note distinguishes basic, tempo and interval activity. The repository contains 65 measurement records from 60 unique participants: IDs 154 and 155 have four and three repeated records, respectively, and their single CPET result is reused across each participant's folders. All machine-learning splits must group by the first three digits (participant ID), not by record. Participant-specific date shifting preserves within-person timing but not between-participant temporal alignment. Some CGM, food-log and CPET data are missing; five participants did not perform CPET within the measurement period and CPET is missing for six participants. This resource is useful for exploratory CGM/activity time-alignment and non-diabetic physiology checks, but it cannot train or validate a T2DM-specific exercise effect or support a clinical T2DM KG edge. It remains catalogued for discovery only; files have not been downloaded or parsed in this repository task."
     }
   ]
 }

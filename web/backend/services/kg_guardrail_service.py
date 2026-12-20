@@ -283,6 +283,7 @@ def _load_validated_saved_prediction(patient_id: str, raw_prediction_id: Any) ->
     event_kinds, scenario_events = _scenario_event_kinds(output)
     return {
         "prediction_id": prediction_id,
+        "model_sha256": model_sha,
         "row": row,
         "output": output,
         "baseline": baseline,
@@ -483,6 +484,7 @@ def evaluate_whatif_guardrails(patient_id: str, payload: Mapping[str, Any]) -> D
     prediction_id = saved["prediction_id"]
     row = saved["row"]
     output = saved["output"]
+    model_sha = saved["model_sha256"]
     baseline = saved["baseline"]
     scenario = saved["scenario"]
     horizons = saved["horizons"]

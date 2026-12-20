@@ -69,6 +69,8 @@ const panelMod = loadTsModule('../src/components/PatientKnowledgeGraphPanel.tsx'
   '../lib/knowledgeGraphApi': kgApiMock,
 });
 
+const { PatientKnowledgeGraphPanel } = panelMod;
+
 const { generatePatientGraph, composeUnifiedPatientGraph, PatientRightSidebar } = loadTsModule(
   '../src/components/PatientRightSidebar.tsx',
   {
@@ -426,6 +428,123 @@ test('Graph Analysis bridges evidence and citations directly into DoctorRecommen
     act(() => tree.unmount());
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('Doctor What-If + KG analysis sends only the selected saved prediction UUID and labels the result as model output', async () => {
+  const originalFetch = globalThis.fetch;
+  const predictionId = 'b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a';
+  const requests = [];
+  lastTapHandler = null;
+  globalThis.fetch = async (url, init = {}) => {
+    const request = {
+      url: String(url),
+      method: init.method || 'GET',
+      body: init.body ? JSON.parse(init.body) : null,
+    };
+    requests.push(request);
+    if (request.url.endsWith('/knowledge-graph')) {
+      return new Response(
+        JSON.stringify({
+          patient_id: mockPatient.id,
+          elements: {
+            nodes: [
+              { data: { id: 'patient', label: 'Patient', kind: 'Patient' } },
+              {
+                data: {
+                  id: 'saved-prediction-1',
+                  label: 'Saved What-If prediction',
+                  kind: 'PredictionResult',
+                  category: 'prediction',
+                  predictionId,
+                  engine: 'gru',
+                  scenarioEnabled: true,
+                  predictedGlucoseMgDl: 115,
+                  baselineEndMgDl: 130,
+                  scenarioEndMgDl: 115,
+                  horizonMin: 30,
+                  createdAt: '2026-12-20T10:15:00Z',
+                },
+              },
+            ],
+            edges: [],
+          },
+          stats: { matched_concept_count: 1 },
+        }),
+        { status: 200, headers: { 'content-type': 'application/json' } },
+      );
+    }
+    return new Response(
+      JSON.stringify({
+        provider: 'rules',
+        summary: 'Reviewed KG context with a saved model comparison.',
+        observations: ['Saved What-If model comparison is an exploratory model output.'],
+        followUpQuestions: [],
+        contextStats: { matchedConcepts: 1, reviewedRelationships: 0 },
+        activeSignals: [],
+        citedSourceRefs: [],
+        whatIfScenario: {
+          predictionId,
+          savedAt: '2026-12-20T10:15:00Z',
+          engine: 'gru',
+          horizonMinutes: 30,
+          sampleCount: 2,
+          eventKinds: ['activity'],
+          eventCount: 1,
+          baseline: { minimumMgDl: 120, maximumMgDl: 140, endMgDl: 130 },
+          scenario: { minimumMgDl: 110, maximumMgDl: 135, endMgDl: 115 },
+          scenarioMinusBaselineEndMgDl: -15,
+          interpretation: 'Saved model comparison only.',
+        },
+        safetyNote: 'Supports Doctor review only.',
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  try {
+    let tree;
+    await act(async () => {
+      tree = create(
+        React.createElement(PatientKnowledgeGraphPanel, {
+          patient: mockPatient,
+          patientId: mockPatient.id,
+          viewerRole: 'doctor',
+        }),
+      );
+    });
+
+    assert.equal(typeof lastTapHandler, 'function', 'Expected Cytoscape tap handler after graph load');
+    await act(async () => {
+      lastTapHandler({ target: { id: () => 'saved-prediction-1', data: () => 'prediction' } });
+    });
+
+    const hasText = (button, text) =>
+      button.children.some((child) => typeof child === 'string' && child.includes(text));
+    const analyseButton = tree.root.findAllByType('button').find((button) => hasText(button, 'Analyse What-If + KG'));
+    assert.ok(analyseButton, 'Saved GRU What-If selection should expose the combined analysis action');
+
+    await act(async () => {
+      await analyseButton.props.onClick();
+    });
+
+    const analysisRequest = requests.find((request) => request.url.endsWith('/knowledge-graph/analysis'));
+    assert.ok(analysisRequest, 'Expected Doctor graph analysis request');
+    assert.deepEqual(
+      analysisRequest.body,
+      { contract_version: '1.0', prediction_id: predictionId },
+      'Browser must send only the saved prediction UUID, not forecast or SHAP payloads',
+    );
+
+    const rendered = JSON.stringify(tree.toJSON());
+    assert.ok(rendered.includes('Saved What-If model context'), 'Analysis result should identify the model context');
+    assert.ok(rendered.includes('Model output only—not an observed response'), 'Analysis result must include the non-observed/non-causal caveat');
+    assert.ok(rendered.includes('130.0'), 'Baseline endpoint should be rendered');
+    assert.ok(rendered.includes('115.0'), 'Scenario endpoint should be rendered');
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+    lastTapHandler = null;
   }
 });
 

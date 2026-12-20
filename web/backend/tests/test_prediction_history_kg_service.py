@@ -190,6 +190,71 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
         self.assertEqual("negative", neg_edge["polarity"])
         self.assertEqual("shap_negative", neg_edge["status"])
 
+    def test_shap_context_links_use_exact_feature_allowlist_and_existing_concepts_only(self):
+        history = history_kg.build_prediction_history_shap_elements("record-a", rows=[_shap_row(1)])
+        concepts = [
+            {"id": "concept-diet", "name": "Dietary Intake"},
+            {"id": "concept-insulin", "name": "Insulin"},
+            {"id": "concept-glucose", "name": "Blood Glucose"},
+        ]
+
+        linked = history_kg.add_model_attribution_context_edges(history, concepts)
+        context_edges = [
+            edge["data"] for edge in linked["edges"]
+            if edge["data"].get("status") == "model_attribution"
+        ]
+        self.assertEqual(4, linked["shap_concept_link_count"])
+        self.assertEqual(4, len(context_edges))
+        self.assertEqual(
+            {
+                ("planned_carbohydrates", "concept-diet"),
+                ("planned_bolus_insulin", "concept-insulin"),
+                ("recent_glucose", "concept-glucose"),
+                ("historical_bolus_iob", "concept-insulin"),
+            },
+            {(edge["featureKey"], edge["target"]) for edge in context_edges},
+        )
+        self.assertNotIn("time_of_day", {edge["featureKey"] for edge in context_edges})
+        for edge in context_edges:
+            self.assertEqual("model_attribution", edge["evidenceStatus"])
+            self.assertTrue(edge["modelAttributionOnly"])
+            self.assertEqual([], edge["sourceRefs"])
+            self.assertIn("not a reviewed clinical relationship", edge["evidenceNote"])
+
+        original_node_ids = {node["data"]["id"] for node in history["nodes"]}
+        linked_node_ids = {node["data"]["id"] for node in linked["nodes"]}
+        self.assertEqual(original_node_ids, linked_node_ids, "Context linking must never invent ontology nodes")
+
+    def test_shap_context_links_require_an_existing_concept_and_saved_nonlegacy_gru_parent(self):
+        history = history_kg.build_prediction_history_shap_elements("record-a", rows=[_shap_row(1)])
+        no_match = history_kg.add_model_attribution_context_edges(
+            history, [{"id": "concept-hba1c", "name": "HbA1c"}]
+        )
+        self.assertEqual(0, no_match["shap_concept_link_count"])
+
+        legacy = history_kg.build_prediction_history_shap_elements("record-a", rows=[_legacy_row()])
+        legacy_linked = history_kg.add_model_attribution_context_edges(
+            legacy,
+            [
+                {"id": "concept-insulin", "name": "Insulin"},
+                {"id": "concept-glucose", "name": "Blood Glucose"},
+            ],
+        )
+        self.assertEqual(0, legacy_linked["shap_concept_link_count"])
+
+        non_gru_row = _shap_row(1)
+        non_gru_row["engine"] = "lstm"
+        non_gru = history_kg.build_prediction_history_shap_elements("record-a", rows=[non_gru_row])
+        non_gru_linked = history_kg.add_model_attribution_context_edges(
+            non_gru,
+            [
+                {"id": "concept-diet", "name": "Dietary Intake"},
+                {"id": "concept-insulin", "name": "Insulin"},
+                {"id": "concept-glucose", "name": "Blood Glucose"},
+            ],
+        )
+        self.assertEqual(0, non_gru_linked["shap_concept_link_count"])
+
     def test_six_rows_caps_at_four_prediction_slots(self):
         rows = [_shap_row(i) for i in range(1, 7)]
         mock_response = Mock(ok=True)
@@ -311,9 +376,16 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
     def test_knowledge_graph_merge_zero_aura_writes_and_analysis_unaffected(self):
         concepts = {
             "nodes": [
-                {"id": "concept-t2dm", "name": "Type 2 Diabetes", "category": "Disease", "description": "T2D", "sourceRefs": ["[17]"]}
+                {"id": "concept-t2dm", "name": "Type 2 Diabetes", "category": "Disease", "description": "T2D", "sourceRefs": ["[17]"]},
+                {"id": "concept-diet", "name": "Dietary Intake", "category": "Lifestyle", "description": "Diet", "sourceRefs": ["[25]"]},
+                {"id": "concept-insulin", "name": "Insulin", "category": "Medication", "description": "Insulin", "sourceRefs": ["[25]"]},
+                {"id": "concept-glucose", "name": "Blood Glucose", "category": "Biomarker", "description": "Glucose", "sourceRefs": ["[25]"]},
             ],
-            "edges": [],
+            "edges": [
+                {"id": "edge-diet", "source": "concept-t2dm", "target": "concept-diet", "predicate": "INFORMS_MANAGEMENT_OF", "label": "informs management of", "evidenceStatus": "candidate_for_review", "sourceRefs": ["[25]"]},
+                {"id": "edge-insulin", "source": "concept-t2dm", "target": "concept-insulin", "predicate": "USED_IN_TREATMENT_OF", "label": "used in treatment of", "evidenceStatus": "candidate_for_review", "sourceRefs": ["[25]"]},
+                {"id": "edge-glucose", "source": "concept-glucose", "target": "concept-t2dm", "predicate": "MONITORS", "label": "monitors", "evidenceStatus": "candidate_for_review", "sourceRefs": ["[25]"]},
+            ],
         }
         rows = [_shap_row(1)]
         with patch.object(kg_service, "get_patient", return_value={"condition": "T2DM"}), \
@@ -323,6 +395,14 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
 
         self.assertEqual(1, graph["stats"]["prediction_history_count"])
         self.assertEqual(4, graph["stats"]["shap_feature_count"])
+        self.assertEqual(4, graph["stats"]["shap_concept_link_count"])
+        model_context_edges = [
+            edge["data"] for edge in graph["elements"]["edges"]
+            if edge["data"].get("evidenceStatus") == "model_attribution"
+        ]
+        self.assertEqual(4, len(model_context_edges))
+        self.assertTrue(all(edge["data"]["sourceRefs"] == [] for edge in model_context_edges))
+        self.assertTrue(all(edge["data"]["modelAttributionOnly"] is True for edge in model_context_edges))
         self.assertEqual(len(graph["elements"]["nodes"]), graph["stats"]["total_nodes"])
         self.assertEqual(len(graph["elements"]["edges"]), graph["stats"]["total_edges"])
         self.assertFalse(hasattr(history_kg, "GraphDatabase"))
@@ -332,6 +412,7 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
             analysis = kg_analysis.analyze_patient_knowledge_graph(graph)
         self.assertEqual(1, analysis["contextStats"]["recordedConditions"])
         self.assertEqual(["Type 2 Diabetes"], [c["name"] for c in analysis["rankedConcepts"]])
+        self.assertEqual([], analysis["citedSourceRefs"], "Model-attribution context must not enter clinical evidence citations")
 
 
 class PredictionHistoryKgRbacTests(unittest.TestCase):

@@ -10,11 +10,21 @@ from typing import Any, Dict, List, Mapping, Optional, Sequence
 import requests
 
 from models.training.supabase_io import SupabaseStorageError, supabase_config, supabase_headers
+from .kg_concept_normalization import concept_lookup_key
 
 logger = logging.getLogger(__name__)
 
 _MAX_PREDICTION_SLOTS = 4
 _MIN_SHAP_ABS_THRESHOLD = 0.05
+
+# Exact saved-SHAP feature keys only. These aliases create display/navigation
+# context against an already-returned ontology node, never clinical evidence.
+_SHAP_FEATURE_CONCEPT_NAMES = {
+    "planned_carbohydrates": "Dietary Intake",
+    "planned_bolus_insulin": "Insulin",
+    "recent_glucose": "Blood Glucose",
+    "historical_bolus_iob": "Insulin",
+}
 
 
 def _finite_float(value: Any) -> Optional[float]:
@@ -396,3 +406,102 @@ def build_prediction_history_shap_elements(
         "prediction_history_count": prediction_count,
         "shap_feature_count": shap_feature_count,
     }
+
+
+def add_model_attribution_context_edges(
+    history_elements: Mapping[str, Any],
+    clinical_concepts: Sequence[Mapping[str, Any]],
+) -> Dict[str, Any]:
+    """Link allowlisted saved-GRU SHAP nodes to concepts already in the patient graph.
+
+    This is an ephemeral navigation aid only. It never creates concept nodes,
+    Aura relationships, evidence references, or causal/clinical assertions.
+    """
+    result = dict(history_elements)
+    nodes = list(history_elements.get("nodes") or [])
+    edges = list(history_elements.get("edges") or [])
+    result["nodes"] = nodes
+    result["edges"] = edges
+
+    concept_by_key: Dict[str, Mapping[str, Any]] = {}
+    for concept in clinical_concepts:
+        if not isinstance(concept, Mapping):
+            continue
+        concept_id = str(concept.get("id") or "").strip()
+        concept_name = str(concept.get("name") or "").strip()
+        lookup_key = concept_lookup_key(concept_name)
+        if concept_id and lookup_key:
+            concept_by_key.setdefault(lookup_key, concept)
+
+    node_data_by_id = {
+        str((node.get("data") or {}).get("id") or ""): node.get("data") or {}
+        for node in nodes
+        if isinstance(node, Mapping) and isinstance(node.get("data"), Mapping)
+    }
+    existing_edge_ids = {
+        str((edge.get("data") or {}).get("id") or "")
+        for edge in edges
+        if isinstance(edge, Mapping) and isinstance(edge.get("data"), Mapping)
+    }
+    link_count = 0
+
+    for shap_node in nodes:
+        if not isinstance(shap_node, Mapping) or not isinstance(shap_node.get("data"), Mapping):
+            continue
+        shap_data = shap_node["data"]
+        if str(shap_data.get("kind") or "") != "ShapFeature":
+            continue
+
+        parent_id = str(shap_data.get("parentPredictionId") or "")
+        parent = node_data_by_id.get(parent_id)
+        if (
+            not isinstance(parent, Mapping)
+            or str(parent.get("kind") or "") != "PredictionResult"
+            or str(parent.get("engine") or "").casefold() != "gru"
+            or parent.get("isLegacyAblation") is True
+        ):
+            continue
+
+        feature_key = str(shap_data.get("featureKey") or "")
+        target_name = _SHAP_FEATURE_CONCEPT_NAMES.get(feature_key)
+        if not target_name:
+            continue
+        concept = concept_by_key.get(concept_lookup_key(target_name))
+        if not isinstance(concept, Mapping):
+            continue
+
+        concept_id = str(concept.get("id") or "").strip()
+        shap_id = str(shap_data.get("id") or "").strip()
+        if not concept_id or not shap_id:
+            continue
+        edge_id = f"model-context-{shap_id}-{concept_id}"
+        if edge_id in existing_edge_ids:
+            continue
+
+        edges.append({
+            "data": {
+                "id": edge_id,
+                "source": shap_id,
+                "target": concept_id,
+                "label": "model context only",
+                "status": "model_attribution",
+                "evidenceStatus": "model_attribution",
+                "modelAttributionOnly": True,
+                "contextType": "saved_shap_feature_to_existing_concept",
+                "featureKey": feature_key,
+                "featureLabel": str(shap_data.get("featureLabel") or shap_data.get("label") or target_name),
+                "rank": shap_data.get("rank"),
+                "shapValue": shap_data.get("shapValue"),
+                "sourceRefs": [],
+                "evidenceNote": (
+                    "Display-only association from a saved GRU SHAP feature to an already-returned "
+                    "MedicalConcept node. This is not a reviewed clinical relationship, cited evidence, "
+                    "or a causal treatment effect."
+                ),
+            }
+        })
+        existing_edge_ids.add(edge_id)
+        link_count += 1
+
+    result["shap_concept_link_count"] = link_count
+    return result

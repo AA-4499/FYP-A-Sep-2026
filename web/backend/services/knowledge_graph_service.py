@@ -435,11 +435,24 @@ def get_patient_knowledge_graph(
         )
         result["stats"]["matched_concept_count"] = 0
     try:
-        from .prediction_history_kg_service import build_prediction_history_shap_elements
+        from .prediction_history_kg_service import (
+            add_model_attribution_context_edges,
+            build_prediction_history_shap_elements,
+        )
         history_elements = build_prediction_history_shap_elements(patient_id)
+        history_elements = add_model_attribution_context_edges(
+            history_elements,
+            clinical_graph.get("nodes") or [],
+        )
     except Exception as exc:
         logger.warning("Could not load prediction history while composing patient KG: %s", type(exc).__name__)
-        history_elements = {"nodes": [], "edges": [], "prediction_history_count": 0, "shap_feature_count": 0}
+        history_elements = {
+            "nodes": [],
+            "edges": [],
+            "prediction_history_count": 0,
+            "shap_feature_count": 0,
+            "shap_concept_link_count": 0,
+        }
 
     existing_node_ids = {
         str(node.get("data", {}).get("id") or "")
@@ -466,6 +479,7 @@ def get_patient_knowledge_graph(
     result["stats"]["total_edges"] = len(result["elements"]["edges"])
     result["stats"]["prediction_history_count"] = int(history_elements.get("prediction_history_count") or 0)
     result["stats"]["shap_feature_count"] = int(history_elements.get("shap_feature_count") or 0)
+    result["stats"]["shap_concept_link_count"] = int(history_elements.get("shap_concept_link_count") or 0)
 
     if signals:
         result["signals"] = signals

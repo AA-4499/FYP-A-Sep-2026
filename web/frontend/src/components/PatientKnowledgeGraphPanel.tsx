@@ -80,6 +80,7 @@ export interface UnifiedGraphNode {
   direction?: "positive" | "negative";
   parentPredictionId?: string;
   impactSummary?: string;
+  modelContextForPredictions?: boolean;
 }
 
 export interface UnifiedGraphEdge {
@@ -94,6 +95,7 @@ export interface UnifiedGraphEdge {
   rank?: number;
   shapValue?: number;
   absShapValue?: number;
+  modelAttributionOnly?: boolean;
 }
 
 export interface Neo4jPatientGraphPayload {
@@ -416,7 +418,10 @@ export function filterUnifiedGraphNodes(
   if (selectedCategory === "all") return nodes;
   if (selectedCategory === "predictions") {
     return nodes.filter(
-      (n) => n.category === "patient" || PREDICTION_GRAPH_CATEGORIES.has(n.category),
+      (n) =>
+        n.category === "patient" ||
+        PREDICTION_GRAPH_CATEGORIES.has(n.category) ||
+        n.modelContextForPredictions === true,
     );
   }
   return nodes.filter((n) => n.category === "patient" || n.category === selectedCategory);
@@ -462,6 +467,7 @@ export function buildCytoscapeElements(
         ...(edge.rank !== undefined ? { rank: edge.rank } : {}),
         ...(edge.shapValue !== undefined ? { shapValue: edge.shapValue } : {}),
         ...(edge.absShapValue !== undefined ? { absShapValue: edge.absShapValue } : {}),
+        ...(edge.modelAttributionOnly === true ? { modelAttributionOnly: true } : {}),
       },
     })),
   ];
@@ -689,7 +695,15 @@ export function composeUnifiedPatientGraph(
         ...(rank !== undefined ? { rank } : {}),
         ...(shapValue !== undefined ? { shapValue } : {}),
         ...(absShapValue !== undefined ? { absShapValue } : {}),
+        ...(data.modelAttributionOnly === true ? { modelAttributionOnly: true } : {}),
       });
+    }
+
+    for (const edge of edgesById.values()) {
+      if (edge.status !== "model_attribution" || edge.modelAttributionOnly !== true) continue;
+      const contextTarget = nodesById.get(edge.target);
+      if (!contextTarget || contextTarget.kind !== "MedicalConcept") continue;
+      nodesById.set(edge.target, { ...contextTarget, modelContextForPredictions: true });
     }
   } else {
     const condition = patient.condition?.trim();
@@ -990,6 +1004,19 @@ export function PatientKnowledgeGraphPanel({
     );
   }, [unifiedGraph.edges, selectedNode]);
 
+  const connectedModelContextEdges = useMemo(() => {
+    if (
+      !selectedNode ||
+      (selectedNode.category !== "shap_positive" && selectedNode.category !== "shap_negative")
+    ) return [];
+    return unifiedGraph.edges.filter(
+      (edge) =>
+        edge.source === selectedNode.id &&
+        edge.status === "model_attribution" &&
+        edge.modelAttributionOnly === true,
+    );
+  }, [unifiedGraph.edges, selectedNode]);
+
   const popoutNode = useMemo(() => {
     if (!popoutNodeId) return undefined;
     const found = unifiedGraph.nodes.find((n) => n.id === popoutNodeId);
@@ -1150,6 +1177,16 @@ export function PatientKnowledgeGraphPanel({
             "text-background-color": "#ffffff",
             "text-background-opacity": 0.85,
             "text-background-padding": "2px",
+          },
+        },
+        {
+          selector: 'edge[status = "model_attribution"]',
+          style: {
+            "line-style": "dotted",
+            "line-color": "#7c3aed",
+            "target-arrow-shape": "none",
+            "target-arrow-color": "#7c3aed",
+            width: 1.6,
           },
         },
         {
@@ -1730,6 +1767,19 @@ export function PatientKnowledgeGraphPanel({
                   </div>
                 )}
               </dl>
+              {connectedModelContextEdges.length > 0 && (
+                <div className="space-y-1 rounded-lg border border-violet-200 bg-violet-50/70 px-2.5 py-2" data-testid="shap-model-context">
+                  <p className="text-[11px] font-bold text-violet-950">Model context only—not clinical evidence</p>
+                  {connectedModelContextEdges.map((edge) => (
+                    <p key={edge.id} className="text-[11px] leading-4 text-violet-900">
+                      {nodeLabelById.get(edge.target) || edge.target}
+                    </p>
+                  ))}
+                  <p className="text-[10px] leading-4 text-violet-800">
+                    These links connect a saved SHAP feature to an existing ontology concept for navigation. They are not reviewed clinical relationships, citations, or causal effects.
+                  </p>
+                </div>
+              )}
             </div>
           )}
 

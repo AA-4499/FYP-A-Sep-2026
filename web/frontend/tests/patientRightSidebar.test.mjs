@@ -69,7 +69,11 @@ const panelMod = loadTsModule('../src/components/PatientKnowledgeGraphPanel.tsx'
   '../lib/knowledgeGraphApi': kgApiMock,
 });
 
-const { PatientKnowledgeGraphPanel } = panelMod;
+const {
+  PatientKnowledgeGraphPanel,
+  composeUnifiedPatientGraph,
+  filterUnifiedGraphNodes,
+} = panelMod;
 
 const { generatePatientGraph, composeUnifiedPatientGraph, PatientRightSidebar } = loadTsModule(
   '../src/components/PatientRightSidebar.tsx',
@@ -1054,6 +1058,204 @@ test('PatientKnowledgeGraphPanel keeps MedicalConcept nodes in Ontology filter, 
     act(() => tree.unmount());
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+test('Saved SHAP context links existing ontology concepts without becoming clinical evidence', () => {
+  const predictionId = 'pred-shap-context-1';
+  const shapId = 'pred-shap-context-1::shap::planned_carbohydrates';
+  const payload = {
+    patient_id: mockPatient.id,
+    elements: {
+      nodes: [
+        { data: { id: 'patient', label: 'Patient', kind: 'Patient', category: 'patient' } },
+        {
+          data: {
+            id: predictionId,
+            label: 'Saved GRU prediction',
+            kind: 'PredictionResult',
+            category: 'prediction',
+            engine: 'gru',
+            predictionId: 'a0c2e108-7c46-4d1a-89d4-90192edb5a11',
+          },
+        },
+        {
+          data: {
+            id: shapId,
+            label: 'Planned Carbohydrates',
+            kind: 'ShapFeature',
+            category: 'shap_positive',
+            featureKey: 'planned_carbohydrates',
+            featureLabel: 'Planned Carbohydrates',
+            parentPredictionId: predictionId,
+            shapValue: 12,
+            direction: 'positive',
+          },
+        },
+        {
+          data: {
+            id: 'concept-diet',
+            label: 'Dietary Intake',
+            kind: 'MedicalConcept',
+            category: 'Lifestyle',
+            sourceRefs: ['[25]'],
+          },
+        },
+        {
+          data: {
+            id: 'concept-hba1c',
+            label: 'HbA1c',
+            kind: 'MedicalConcept',
+            category: 'Health Indicator',
+            sourceRefs: ['[20]'],
+          },
+        },
+      ],
+      edges: [
+        {
+          data: {
+            id: 'prediction-to-shap',
+            source: predictionId,
+            target: shapId,
+            label: 'SHAP feature',
+            evidenceStatus: 'shap_positive',
+            sourceRefs: [],
+          },
+        },
+        {
+          data: {
+            id: 'shap-to-diet-context',
+            source: shapId,
+            target: 'concept-diet',
+            label: 'model context only',
+            evidenceStatus: 'model_attribution',
+            status: 'model_attribution',
+            modelAttributionOnly: true,
+            sourceRefs: [],
+            evidenceNote: 'Display-only model context; not clinical evidence.',
+          },
+        },
+      ],
+    },
+  };
+
+  const graph = composeUnifiedPatientGraph(mockPatient, payload, mockPatient.id);
+  const diet = graph.nodes.find((node) => node.id === 'concept-diet');
+  const unrelated = graph.nodes.find((node) => node.id === 'concept-hba1c');
+  const contextEdge = graph.edges.find((edge) => edge.id === 'shap-to-diet-context');
+
+  assert.equal(diet?.modelContextForPredictions, true);
+  assert.equal(unrelated?.modelContextForPredictions, undefined);
+  assert.equal(contextEdge?.status, 'model_attribution');
+  assert.equal(contextEdge?.modelAttributionOnly, true);
+  assert.deepEqual(contextEdge?.sourceRefs, []);
+
+  const predictionsView = filterUnifiedGraphNodes(graph.nodes, 'predictions');
+  assert.ok(predictionsView.some((node) => node.id === shapId));
+  assert.ok(predictionsView.some((node) => node.id === 'concept-diet'));
+  assert.ok(!predictionsView.some((node) => node.id === 'concept-hba1c'));
+});
+
+test('Doctor SHAP inspector labels linked ontology concepts as model context only', async () => {
+  const originalFetch = globalThis.fetch;
+  const predictionId = 'pred-shap-context-2';
+  const shapId = 'pred-shap-context-2::shap::recent_glucose';
+  globalThis.fetch = async () => new Response(
+    JSON.stringify({
+      patient_id: mockPatient.id,
+      elements: {
+        nodes: [
+          { data: { id: 'patient', label: 'Patient', kind: 'Patient', category: 'patient' } },
+          {
+            data: {
+              id: predictionId,
+              label: 'Saved GRU prediction',
+              kind: 'PredictionResult',
+              category: 'prediction',
+              engine: 'gru',
+              predictionId: 'c2c8d10f-6b90-4ac9-bcc4-328568c79a31',
+            },
+          },
+          {
+            data: {
+              id: shapId,
+              label: 'Recent Glucose Trend',
+              kind: 'ShapFeature',
+              category: 'shap_positive',
+              featureKey: 'recent_glucose',
+              featureLabel: 'Recent Glucose Trend',
+              parentPredictionId: predictionId,
+              shapValue: 8.5,
+              direction: 'positive',
+              impactSummary: 'Raises predicted glucose by +8.5 mg/dL',
+            },
+          },
+          {
+            data: {
+              id: 'concept-blood-glucose',
+              label: 'Blood Glucose',
+              kind: 'MedicalConcept',
+              category: 'Biomarker',
+              sourceRefs: ['[20]'],
+            },
+          },
+        ],
+        edges: [
+          {
+            data: {
+              id: 'prediction-to-shap',
+              source: predictionId,
+              target: shapId,
+              label: 'SHAP feature',
+              evidenceStatus: 'shap_positive',
+              sourceRefs: [],
+            },
+          },
+          {
+            data: {
+              id: 'shap-to-glucose-context',
+              source: shapId,
+              target: 'concept-blood-glucose',
+              label: 'model context only',
+              evidenceStatus: 'model_attribution',
+              status: 'model_attribution',
+              modelAttributionOnly: true,
+              sourceRefs: [],
+              evidenceNote: 'Display-only model context; not clinical evidence.',
+            },
+          },
+        ],
+      },
+      stats: { matched_concept_count: 1 },
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+
+  try {
+    let tree;
+    await act(async () => {
+      tree = create(
+        React.createElement(PatientKnowledgeGraphPanel, {
+          patient: mockPatient,
+          patientId: mockPatient.id,
+          viewerRole: 'doctor',
+        }),
+        { createNodeMock: () => ({}) },
+      );
+    });
+    assert.ok(lastTapHandler, 'Cytoscape tap listener should be registered');
+    await act(async () => {
+      lastTapHandler({ target: { id: () => shapId, data: () => 'shap_positive' } });
+    });
+    const rendered = JSON.stringify(tree.toJSON());
+    assert.ok(rendered.includes('shap-model-context'));
+    assert.ok(rendered.includes('Model context only—not clinical evidence'));
+    assert.ok(rendered.includes('Blood Glucose'));
+    assert.ok(rendered.includes('not reviewed clinical relationships, citations, or causal effects'));
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+    lastTapHandler = null;
   }
 });
 

@@ -389,7 +389,21 @@
       "kind": "clinical guideline",
       "v1_usage": "used",
       "firstPublishedOnlineYear": 2025,
-      "note": "Section 5 recommendation 5.34 addresses baseline physical-activity and sedentary-time assessment for all people with diabetes and encouraging increased activity when indicated. Recommendation 5.36 covers adult activity guidance. This supports the general Physical Activity management relationship; it does not provide an individualized prescription. PubMed/publisher records list the ADA Professional Practice Committee for Diabetes as group author."
+      "note": "Section 5 recommendation 5.34 addresses baseline physical-activity and sedentary-time assessment for all people with diabetes and encouraging increased activity when indicated. Recommendation 5.36 covers adult activity guidance. This supports the general Physical Activity management relationship; it does not provide an individualized prescription. PubMed/publisher records list the ADA Professional Practice Committee for Diabetes as group author. Retained for historical traceability; the newer ADA 2027 Section 5 guideline is also mapped as [31]."
+    },
+    {
+      "ref": "[31]",
+      "authors": "American Diabetes Association Professional Practice Committee for Diabetes",
+      "title": "5. Facilitating Positive Health Behaviors and Well-being to Improve Health Outcomes: Standards of Care in Diabetes—2027",
+      "publication": "Diabetes Care",
+      "year": 2027,
+      "details": "vol. 50, Supplement 1, pp. S95–S143; released 14 December 2026",
+      "doi": "10.2337/dc27-S005",
+      "url": "https://doi.org/10.2337/dc27-S005",
+      "kind": "clinical guideline",
+      "v1_usage": "used",
+      "firstPublishedOnlineYear": 2026,
+      "note": "Recommendation 5.32 covers baseline physical-activity and sedentary-time assessment; recommendation 5.34 gives adult aerobic activity guidance. The Physical Activity and Glycemic Management section reports improved glycaemia and insulin sensitivity in people with Type 2 diabetes and clinically meaningful A1C reductions without significant weight loss. Responses remain heterogeneous and exercise prescriptions must be individualized. This guideline supports a general management relationship, not a fixed per-session glucose delta or model coefficient. Released 14 December 2026."
     }
   ]
 }

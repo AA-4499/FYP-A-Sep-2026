@@ -39,3 +39,12 @@ This file separates what has been checked against publisher/abstract records fro
 ## Source permissions for AI use
 
 The official ADA Standards of Care chapter pages/PDFs include usage language restricting reproduction and text/data mining, machine learning or similar technology use without permission. This package contains short, human-authored relationship summaries and citations, not copied guideline text; however, the team should **check applicable publisher terms and any institutional permissions with the supervisor/library before using ADA-derived graph facts as AI input in a deployed or evaluated system**. Keep affected edges at `candidate_for_review` until the source claim and its permitted project use have been reviewed. This note is a risk flag, not legal advice. Official examples: [ADA 2026 section 2](https://doi.org/10.2337/dc26-s002), [section 6](https://doi.org/10.2337/dc26-s006).
+
+
+## Reference [31] — ADA Standards of Care in Diabetes—2027
+
+The ADA's 2027 Section 5 was released on **14 December 2026** and is published as *Diabetes Care* 2027;50(Suppl. 1):S95–S143, DOI [10.2337/dc27-S005](https://doi.org/10.2337/dc27-S005). The publisher page gives the ADA Professional Practice Committee for Diabetes as group author. Recommendations 5.32 and 5.34 address baseline activity/sedentary time and adult aerobic activity. The Type 2 diabetes discussion states that structured exercise training improves glycaemia and insulin sensitivity and that clinically meaningful A1C reductions can occur without significant weight loss.
+
+This source supports the broad Physical Activity → Type 2 Diabetes management relationship. It does **not** provide one universal glucose reduction for a single exercise session. Its discussion emphasizes heterogeneous responses and individualized exercise prescriptions. A numeric model feature therefore requires primary-study evidence with a matching cohort and exercise protocol, a clearly defined glucose outcome and time window, and an uncertainty estimate; the guideline's weekly activity target must not be converted into a glucose delta.
+
+Official source: [ADA 2027 Section 5](https://doi.org/10.2337/dc27-S005). The publisher's reuse and text/data-mining terms remain a separate approval gate.

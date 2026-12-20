@@ -43,10 +43,13 @@ class ClinicalKnowledgeSourcesServiceTests(unittest.TestCase):
     def test_reads_checked_in_bibliography_and_calculates_digest(self):
         result = source_service.get_clinical_knowledge_sources()
         self.assertEqual("repository-bibliography", result["source"])
-        self.assertEqual(29, result["totalReferences"])
-        self.assertEqual(29, len(result["references"]))
+        self.assertEqual(31, result["totalReferences"])
+        self.assertEqual(31, len(result["references"]))
         self.assertRegex(result["sha256"], r"^[a-f0-9]{64}$")
         self.assertEqual("[1]", result["references"][0]["ref"])
+        current_activity_guideline = next(item for item in result["references"] if item["ref"] == "[31]")
+        self.assertEqual(2027, current_activity_guideline["year"])
+        self.assertEqual("10.2337/dc27-S005", current_activity_guideline["doi"])
         self.assertTrue(result["references"][0]["title"])
         self.assertTrue(result["references"][0]["url"].startswith("https://"))
 
@@ -68,7 +71,8 @@ class ClinicalKnowledgeSourcesServiceTests(unittest.TestCase):
 
         self.assertEqual("t2dm-medical-kg-v1", concepts["schemaVersion"])
         self.assertEqual(concepts["schemaVersion"], relationships["schemaVersion"])
-        self.assertEqual(29, len(bibliography))
+        self.assertEqual(31, len(bibliography))
+        self.assertEqual("used", bibliography["[31]"]["v1_usage"])
         self.assertEqual(37, len(concept_names))
         self.assertEqual(42, len(matrix))
         self.assertEqual(42, len(catalog))
@@ -80,6 +84,17 @@ class ClinicalKnowledgeSourcesServiceTests(unittest.TestCase):
                 str(item.get("to") or "").strip(),
             )
 
+        physical_activity_rows = [
+            row for row in matrix
+            if triple(row) == ("Physical Activity", "INFORMS_MANAGEMENT_OF", "Type 2 Diabetes")
+        ]
+        self.assertEqual(1, len(physical_activity_rows))
+        activity_source_refs = {
+            part.strip() for part in physical_activity_rows[0]["sourceRefs"].split(";") if part.strip()
+        }
+        self.assertIn("[30]", activity_source_refs)
+        self.assertIn("[31]", activity_source_refs)
+        self.assertEqual("candidate_for_review", physical_activity_rows[0]["reviewStatus"])
         matrix_triples = [triple(row) for row in matrix]
         catalog_triples = [triple(row) for row in catalog]
         self.assertEqual(len(matrix_triples), len(set(matrix_triples)), "Relationship triples must be unique")

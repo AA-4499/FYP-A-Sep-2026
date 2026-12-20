@@ -440,9 +440,10 @@
       "to": "Type 2 Diabetes",
       "sourceRefs": [
         "[25]",
-        "[30]"
+        "[30]",
+        "[31]"
       ],
-      "evidenceNote": "ADA 2026 guidance recommends assessment of baseline physical activity and sedentary time for people with diabetes and activity counselling when indicated; Section 8 also includes activity in weight-management interventions. This edge does not specify an individualized exercise target or prescribe a plan."
+      "evidenceNote": "ADA 2027 guidance recommends assessing baseline physical activity and sedentary behaviour, increasing activity above baseline when needed, and individualising exercise plans. The guideline reports that structured exercise training improves glycaemia and insulin sensitivity in Type 2 diabetes and that clinically meaningful A1C reductions can occur without significant weight loss. This is a general management relationship only; the guideline does not provide a universal patient-level glucose reduction per exercise session or an individualized prescription."
     }
   ]
 }

@@ -404,6 +404,20 @@
       "v1_usage": "used",
       "firstPublishedOnlineYear": 2026,
       "note": "Recommendation 5.32 covers baseline physical-activity and sedentary-time assessment; recommendation 5.34 gives adult aerobic activity guidance. The Physical Activity and Glycemic Management section reports improved glycaemia and insulin sensitivity in people with Type 2 diabetes and clinically meaningful A1C reductions without significant weight loss. Responses remain heterogeneous and exercise prescriptions must be individualized. This guideline supports a general management relationship, not a fixed per-session glucose delta or model coefficient. Released 14 December 2026."
+    },
+    {
+      "ref": "[32]",
+      "authors": "Josiane Aparecida de Almeida, Ana Paula Delgado Bomtempo Batalha, Carolina Vargas de Oliveira Santos, Tamiris Schaeffer Fontoura, Mateus Camaroti Laterza, and Lilian Pinto da Silva",
+      "title": "Acute effect of aerobic and resistance exercise on glycemia in individuals with type 2 diabetes: Systematic review and meta-analysis",
+      "publication": "Brazilian Journal of Physical Therapy",
+      "year": 2025,
+      "details": "vol. 29, no. 1, article 101146; issue date January–February 2025; published online 2 December 2024",
+      "doi": "10.1016/j.bjpt.2024.101146",
+      "url": "https://doi.org/10.1016/j.bjpt.2024.101146",
+      "kind": "systematic review and meta-analysis",
+      "v1_usage": "catalogued_not_mapped_in_v1",
+      "firstPublishedOnlineYear": 2024,
+      "note": "Potentially relevant to the acute Physical Activity → Type 2 Diabetes relationship because it reviews single-session continuous aerobic, interval aerobic and resistance exercise studies. The publisher's article page states that all rights are reserved, including text and data mining, AI training and similar technologies. This record is retained for bibliographic discovery only and is deliberately not attached to the v1 evidence matrix or available as an AI evidence citation. Do not copy article text, use extracted estimates in model training or AI prompts, or promote an edge based on this source unless the team obtains and records the appropriate permission or a supervisor/library determination of permitted use."
     }
   ]
 }

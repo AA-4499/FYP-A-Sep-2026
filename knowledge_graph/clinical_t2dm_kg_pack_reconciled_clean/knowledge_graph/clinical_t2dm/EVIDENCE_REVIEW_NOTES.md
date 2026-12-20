@@ -48,3 +48,14 @@ The ADA's 2027 Section 5 was released on **14 December 2026** and is published a
 This source supports the broad Physical Activity → Type 2 Diabetes management relationship. It does **not** provide one universal glucose reduction for a single exercise session. Its discussion emphasizes heterogeneous responses and individualized exercise prescriptions. A numeric model feature therefore requires primary-study evidence with a matching cohort and exercise protocol, a clearly defined glucose outcome and time window, and an uncertainty estimate; the guideline's weekly activity target must not be converted into a glucose delta.
 
 Official source: [ADA 2027 Section 5](https://doi.org/10.2337/dc27-S005). The publisher's reuse and text/data-mining terms remain a separate approval gate.
+
+
+## Reference [32] — acute exercise meta-analysis (catalogued, not mapped)
+
+**Citation:** Josiane Aparecida de Almeida, Ana Paula Delgado Bomtempo Batalha, Carolina Vargas de Oliveira Santos, Tamiris Schaeffer Fontoura, Mateus Camaroti Laterza, and Lilian Pinto da Silva. “Acute effect of aerobic and resistance exercise on glycemia in individuals with type 2 diabetes: Systematic review and meta-analysis.” *Brazilian Journal of Physical Therapy*. 2025;29(1):101146. Online publication 2 December 2024. DOI: [10.1016/j.bjpt.2024.101146](https://doi.org/10.1016/j.bjpt.2024.101146). [PubMed record](https://pubmed.ncbi.nlm.nih.gov/39626547/); [PMC record](https://pmc.ncbi.nlm.nih.gov/articles/PMC11647603/).
+
+**Relevance:** this review evaluates acute glucose responses after single aerobic or resistance-exercise sessions in adults with Type 2 diabetes. It is relevant background for the broad Physical Activity → Type 2 Diabetes management concept and for identifying the protocol details future primary-study evidence would need to retain (exercise type, duration/intensity, meal timing, glucose measurement method, population and post-session time point).
+
+**Use restriction:** the article page states that all rights are reserved, expressly including text/data mining, AI training and similar technologies. For that reason, this reference is retained for bibliographic discovery only as `catalogued_not_mapped_in_v1`. It is deliberately excluded from the relationship matrix/catalogue and from the AI evidence/citation pathway. Do not copy its text, transfer extracted effect estimates to model features or prompts, or use it for AI training unless the team obtains and records an applicable permission or a supervisor/library determination of permitted use.
+
+This record is not a patient-specific effect coefficient, a prescription or clinical approval. The existing Physical Activity relationship remains `candidate_for_review` and continues to cite only the currently mapped guidelines [25], [30] and [31] in v1.

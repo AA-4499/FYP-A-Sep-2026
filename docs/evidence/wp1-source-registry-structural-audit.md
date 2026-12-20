@@ -7,7 +7,7 @@
 
 ## 1. Scope and important limitation
 
-This audit checks the relationship matrix, concept catalogue, relationship seed catalogue and bibliography as checked into the repository. It is a structural integrity and citation-metadata review, with selected publisher/abstract spot-checks. It is **not** a full-text review of all 31 sources, a clinical sign-off, permission to reproduce publisher content, or proof that the live Aura graph matches the package.
+This audit checks the relationship matrix, concept catalogue, relationship seed catalogue and bibliography as checked into the repository. It is a structural integrity and citation-metadata review, with selected publisher/abstract spot-checks. It is **not** a full-text review of all 32 sources, a clinical sign-off, permission to reproduce publisher content, or proof that the live Aura graph matches the package.
 
 All 42 proposed relationships remain `candidate_for_review`. This audit promotes **zero** relationships and makes no changes to live Aura.
 
@@ -24,7 +24,7 @@ Package root:
 | Evidence review matrix | 42 rows |
 | Unique subject/predicate/object triples | 42 (no duplicates) |
 | Predicate types | 15 |
-| Bibliography records | 31 |
+| Bibliography records | 32 |
 | Distinct source IDs attached to matrix rows | 27 |
 | Attached source IDs missing from bibliography | 0 |
 | Attached source IDs not marked `used` | 0 |
@@ -32,12 +32,12 @@ Package root:
 | Current edge review statuses | 42 `candidate_for_review`, 0 reviewed |
 | Type 1-only references attached to a Type 2 edge | 0 |
 
-The 31 bibliography records have these usage classifications:
+The 32 bibliography records have these usage classifications:
 
 | `v1_usage` | Count | Meaning |
 |---|---:|---|
 | `used` | 27 | Attached to at least one of the 42 v1 relationship rows |
-| `catalogued_not_mapped_in_v1` | 3 | Retained in the wider project bibliography but not used by a v1 edge ([5], [8], [14]) |
+| `catalogued_not_mapped_in_v1` | 4 | Retained in the wider project bibliography but not used by a v1 edge ([5], [8], [14], [32]) |
 | `excluded_from_v1` | 1 | Explicitly excluded from v1 evidence mapping ([16]) |
 
 The structural regression is now automated in `web/backend/tests/test_clinical_knowledge_sources.py`. It verifies matrix/catalogue parity down to exact source IDs and evidence notes, unique triples, concept endpoints, source resolution, usage classification and exclusion of Type 1 sources [8] and [16]. [CI #310](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50503325297) passed with **246 backend tests**, **310 frontend tests**, TypeScript and frontend build successful. A follow-up hardening additionally checks exact evidence-note and source-list parity and is covered by CI #314. The 20 December follow-up also verifies the 31-record registry and the Physical Activity row's explicit [31] source mapping; [CI #320](https://github.com/AA-4499/FYP-A-Sep-2026/actions/runs/50640615194) passed with **246 backend tests**, **310 frontend tests**, TypeScript and production build successful.
@@ -51,6 +51,12 @@ Reference [30] is the ADA 2026 Standards of Care Section 5 source added for the 
 The 2027 guideline recommends assessing baseline physical activity and sedentary time (recommendation 5.32), gives adult aerobic-activity guidance (recommendation 5.34), and states that structured exercise training improves glycaemia and insulin sensitivity in Type 2 diabetes. It also describes clinically meaningful A1C reductions without significant weight loss and notes that exercise prescriptions should be individualized to diabetes type, age, comorbidities, technology, treatment plan, functional capacity and hypoglycaemia risk ([official ADA article](https://diabetesjournals.org/care/article/50/Supplement_1/S95/173034/5-Facilitating-Positive-Health-Behaviors-and-Well-being-to-Improve-Health-Outcomes-Standards-of-Care-in-Diabetes-2027)).
 
 This is guideline-level support for a general management relationship. The guideline does **not** supply a universal glucose change per exercise session or a single model coefficient. Any quantitative exercise-effect feature must be grounded in primary intervention studies and must retain cohort, diabetes type, modality, intensity, duration, baseline state, outcome definition, effect estimate, uncertainty and hypoglycaemia context. Keep the edge at `candidate_for_review` until the exact claim and source terms have been reviewed.
+
+### Reference [32] — acute exercise meta-analysis retained but not mapped
+
+The citation record is *Acute effect of aerobic and resistance exercise on glycemia in individuals with type 2 diabetes: Systematic review and meta-analysis*, by de Almeida and colleagues, **Brazilian Journal of Physical Therapy 2025;29(1):101146**, DOI [10.1016/j.bjpt.2024.101146](https://doi.org/10.1016/j.bjpt.2024.101146); the article record gives an online date of **2 December 2024** and an issue date of January–February 2025 ([PubMed](https://pubmed.ncbi.nlm.nih.gov/39626547/), [PMC record](https://pmc.ncbi.nlm.nih.gov/articles/PMC11647603/)).
+
+The review is relevant to acute single-session exercise and glycaemia in adults with Type 2 diabetes. However, the publisher notice explicitly reserves text and data mining, AI training and similar technology uses. Reference [32] is therefore catalogued for bibliographic discovery only and is **not mapped to the Physical Activity relationship or accepted as AI evidence in v1**. The registry intentionally contains no extracted pooled estimates from this source. Do not copy article text or move extracted effects into model features, prompts or training data unless the team establishes and records a permitted use. This is not a clinical endorsement or legal determination. The Physical Activity → Type 2 Diabetes edge remains a candidate based on the currently mapped guidelines [25], [30] and [31].
 
 ### Reference [14] — retained but not mapped
 
@@ -91,3 +97,6 @@ The source audit must not set all 42 relationships to reviewed. An evidence ID r
 ## 5. Live Aura boundary
 
 The structural test reads checked-in files only. It does not connect to Neo4j Aura and does not prove that the live graph has 37 concepts, 42 relationships, matching source references or the same candidate statuses. Live Aura verification remains a separate, authorised, read-only task. No Aura content or evidence status was changed by this audit.
+
+
+**20 December 2026 — restricted acute-exercise source catalogued:** bibliography reference [32] records de Almeida et al., *Brazilian Journal of Physical Therapy* 2025;29(1):101146, DOI 10.1016/j.bjpt.2024.101146. The publisher notice reserves text/data mining and AI-training uses. Reference [32] is therefore catalogued-not-mapped, intentionally absent from the relationship catalogue/matrix and ineligible as AI evidence unless permissions are checked and documented. The structural counts are now **32 bibliography records**, **27 attached/used source IDs**, **4 catalogued-not-mapped entries** and **1 excluded source**; all 42 relationships remain candidates. This is bibliographic discovery only, not a model input.

@@ -830,7 +830,7 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "The whatIfScenario field, when present, is a server-validated saved model comparison, not clinical evidence. "
         "Do not claim that a planned meal, insulin or activity event caused any forecast difference. "
         "Do not turn model deltas into treatment, insulin, food or exercise instructions. It may only be "
-        "described as an exploratory modelled pattern for the Doctor to inspect. 
+        "described as an exploratory modelled pattern for the Doctor to inspect. "
         "The cgmWindow metadata is server-derived. Use its numeric signals only when status is adequate_coverage. "
         "A stale window is historical context and must never be described as current. If coverage is inadequate, "
         "do not infer Time in Range, Time Below Range, Time Above Range or glucose variability from missing data. "

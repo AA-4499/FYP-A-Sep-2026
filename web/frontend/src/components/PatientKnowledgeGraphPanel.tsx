@@ -1795,7 +1795,7 @@ export function PatientKnowledgeGraphPanel({
           </button>
         </div>
 
-        {viewerRole !== "patient" && canEvaluateSelectedPrediction && !analysis?.whatIfScenario && (
+        {canEvaluateSelectedPrediction && !analysis?.whatIfScenario && (
           <p className="text-[10px] leading-4 text-slate-500">
             The selected saved What-If prediction can be included in the next KG analysis. Only its saved ID is sent; forecast values are retrieved and validated by the backend.
           </p>

@@ -78,6 +78,8 @@ class ClinicalKnowledgeSourcesServiceTests(unittest.TestCase):
         self.assertEqual("catalogued_not_mapped_in_v1", bibliography["[33]"]["v1_usage"])
         self.assertEqual("10.17632/yf9kpds2ny.1", bibliography["[33]"]["doi"])
         self.assertEqual("CC BY 4.0", bibliography["[33]"]["license"])
+        self.assertIn("four diabetic and one pre-diabetic", bibliography["[33]"]["note"])
+        self.assertIn("five Type 2 diabetic and prediabetic participants", bibliography["[33]"]["note"])
         self.assertEqual(37, len(concept_names))
         self.assertEqual(42, len(matrix))
         self.assertEqual(42, len(catalog))

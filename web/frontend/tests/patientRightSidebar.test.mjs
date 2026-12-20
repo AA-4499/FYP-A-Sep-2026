@@ -1247,6 +1247,8 @@ test('Doctor SHAP inspector labels linked ontology concepts as model context onl
       lastTapHandler({ target: { id: () => shapId, data: () => 'shap_positive' } });
     });
     const rendered = JSON.stringify(tree.toJSON());
+    assert.ok(rendered.includes('shap-model-context-legend'));
+    assert.ok(rendered.includes('Dotted violet link: saved SHAP model context only—not clinical evidence'));
     assert.ok(rendered.includes('shap-model-context'));
     assert.ok(rendered.includes('Model context only—not clinical evidence'));
     assert.ok(rendered.includes('Blood Glucose'));

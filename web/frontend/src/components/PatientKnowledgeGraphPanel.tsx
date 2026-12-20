@@ -1474,6 +1474,19 @@ export function PatientKnowledgeGraphPanel({
         </div>
       </div>
 
+      {visibleEdges.some((edge) => edge.status === "model_attribution" && edge.modelAttributionOnly === true) && (
+        <div
+          className="flex items-center gap-2 rounded-lg border border-violet-200 bg-violet-50/70 px-2.5 py-1.5 text-[10px] leading-4 text-violet-950"
+          role="note"
+          data-testid="shap-model-context-legend"
+        >
+          <span className="inline-block w-6 shrink-0 border-t-2 border-dotted border-violet-600" aria-hidden="true" />
+          <span>
+            Dotted violet link: saved SHAP model context only—not clinical evidence, a reviewed relationship or a causal effect.
+          </span>
+        </div>
+      )}
+
       {/* Selected Node & Citation Inspector */}
       {selectedNode && (
         <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-3 text-xs">

@@ -71,7 +71,6 @@ const panelMod = loadTsModule('../src/components/PatientKnowledgeGraphPanel.tsx'
 
 const {
   PatientKnowledgeGraphPanel,
-  composeUnifiedPatientGraph,
   filterUnifiedGraphNodes,
 } = panelMod;
 

@@ -276,6 +276,19 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         }
         response = Mock()
         response.json.return_value = {"output_text": json.dumps(model_output)}
+        whatif_context = {
+            "predictionId": "b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a",
+            "savedAt": "2026-12-20T10:15:00+00:00",
+            "engine": "gru",
+            "horizonMinutes": 30,
+            "sampleCount": 2,
+            "eventKinds": ["activity"],
+            "eventCount": 1,
+            "baseline": {"minimumMgDl": 120.0, "maximumMgDl": 140.0, "endMgDl": 130.0},
+            "scenario": {"minimumMgDl": 110.0, "maximumMgDl": 135.0, "endMgDl": 115.0},
+            "scenarioMinusBaselineEndMgDl": -15.0,
+            "interpretation": "Saved model comparison only.",
+        }
         with patch.object(analysis_service, "get_clinical_knowledge_graph", return_value=clinical_graph), \
              patch.object(analysis_service, "get_clinical_knowledge_sources", return_value=_bibliography([
                  ("[9]", "used"), ("[17]", "used"), ("[20]", "used"),
@@ -302,6 +315,7 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
                     "signals": {"time_in_range_pct": 72.0},
                     "limitations": [],
                 },
+                whatif_context=whatif_context,
             )
 
         draft = result["recommendationDraft"]
@@ -311,6 +325,10 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertEqual("Review the latest glycaemic-control result", draft["title"])
         self.assertEqual(["[20]"], draft["sourceRefs"])
         self.assertNotIn("[17]", draft["sourceRefs"], "Concept-only citations must not be accepted for AI drafts")
+        self.assertEqual(whatif_context, result["whatIfScenario"])
+        self.assertIn("Saved What-If model comparison (not clinical evidence)", draft["rationale"])
+        self.assertIn("-15.0 mg/dL", draft["rationale"])
+        self.assertIn("does not establish a causal event effect", draft["rationale"])
 
         request_payload = post.call_args.kwargs["json"]
         self.assertFalse(request_payload["store"])
@@ -325,6 +343,15 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertNotIn("windowEnd", user_context)
         self.assertNotIn("observationCount", user_context)
         self.assertNotIn("2026-12-19T11:45:00", user_context)
+        self.assertIn('"whatIfScenario":{', user_context)
+        self.assertIn('"scenarioMinusBaselineEndMgDl":-15.0', user_context)
+        self.assertIn('"eventKinds":["activity"]', user_context)
+        self.assertNotIn(whatif_context["predictionId"], user_context)
+        self.assertNotIn(whatif_context["savedAt"], user_context)
+        self.assertNotIn("model_sha256", user_context)
+        system_context = request_payload["input"][0]["content"][0]["text"]
+        self.assertIn("not clinical evidence", system_context)
+        self.assertIn("Do not claim that a planned meal, insulin or activity event caused", system_context)
         self.assertEqual("2026-12-19T11:45:00+00:00", result["recordedCgmWindow"]["windowEnd"])
 
     def test_openai_draft_is_rejected_when_it_invents_a_reference(self):

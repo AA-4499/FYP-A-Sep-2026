@@ -50,12 +50,12 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     create function auth.jwt() returns jsonb language sql stable as $$
       select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
     $$;
-    create function auth.uid() returns uuid language sql stable as $
+    create function auth.uid() returns uuid language sql stable as $$
       select (auth.jwt()->>'sub')::uuid
-    $;
-    create function auth.role() returns text language sql stable as $
+    $$;
+    create function auth.role() returns text language sql stable as $$
       select auth.jwt()->>'role'
-    $;
+    $$;
     create table public.patient_summary (
       "Patient Number" text primary key,
       "Age (years)" integer,

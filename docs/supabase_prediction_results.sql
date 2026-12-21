@@ -9,10 +9,55 @@ create table if not exists public.patient_prediction_results (
   engine text not null check (engine in ('gru', 'physiology')),
   output jsonb not null check (jsonb_typeof(output) = 'object' and coalesce(output->>'patient_id' = patient_id, false)),
   scenario jsonb,
-  model_sha256 text not null
+  model_sha256 text not null,
+  submission_origin text not null default 'authenticated_client'
+    check (submission_origin in ('authenticated_client', 'service_role'))
 );
 create index if not exists patient_prediction_results_patient_time_idx
   on public.patient_prediction_results(patient_id, created_at desc);
+
+-- Stamp the Supabase JWT role that inserted each immutable snapshot. This is
+-- insertion-path provenance only; it does not attest that the submitted model
+-- output was independently recomputed by a trusted inference service.
+alter table public.patient_prediction_results
+  add column if not exists submission_origin text;
+update public.patient_prediction_results
+   set submission_origin = 'authenticated_client'
+ where submission_origin is null;
+alter table public.patient_prediction_results
+  alter column submission_origin set default 'authenticated_client';
+alter table public.patient_prediction_results
+  alter column submission_origin set not null;
+alter table public.patient_prediction_results
+  drop constraint if exists patient_prediction_results_submission_origin_check;
+alter table public.patient_prediction_results
+  add constraint patient_prediction_results_submission_origin_check
+  check (submission_origin in ('authenticated_client', 'service_role'));
+
+create or replace function public.stamp_prediction_result_submission_origin()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if auth.role() = 'service_role' then
+    new.submission_origin := 'service_role';
+  elsif auth.role() = 'authenticated' then
+    new.submission_origin := 'authenticated_client';
+  else
+    raise exception 'Unsupported prediction submission role' using errcode = '42501';
+  end if;
+  return new;
+end;
+$;
+revoke all on function public.stamp_prediction_result_submission_origin() from public, anon, authenticated;
+drop trigger if exists patient_prediction_results_stamp_submission_origin on public.patient_prediction_results;
+create trigger patient_prediction_results_stamp_submission_origin
+before insert or update on public.patient_prediction_results
+for each row execute function public.stamp_prediction_result_submission_origin();
+comment on column public.patient_prediction_results.submission_origin is
+  'Server-stamped Supabase JWT role at insertion; describes the insertion path only and does not attest to model execution.';
 alter table public.patient_prediction_results enable row level security;
 revoke all on public.patient_prediction_results from public, anon, authenticated;
 grant select, insert on public.patient_prediction_results to authenticated;

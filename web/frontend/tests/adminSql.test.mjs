@@ -35,8 +35,9 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
   await db.exec(`
     create role anon;
     create role authenticated;
+    create role service_role bypassrls;
     create schema auth;
-    grant usage on schema auth to anon, authenticated;
+    grant usage on schema auth to anon, authenticated, service_role;
     create table auth.users (
       id uuid primary key,
       email text,
@@ -49,9 +50,12 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     create function auth.jwt() returns jsonb language sql stable as $$
       select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb)
     $$;
-    create function auth.uid() returns uuid language sql stable as $$
+    create function auth.uid() returns uuid language sql stable as $
       select (auth.jwt()->>'sub')::uuid
-    $$;
+    $;
+    create function auth.role() returns text language sql stable as $
+      select auth.jwt()->>'role'
+    $;
     create table public.patient_summary (
       "Patient Number" text primary key,
       "Age (years)" integer,
@@ -91,6 +95,7 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
   await db.exec(recommendationRls);
   await db.exec(sql('supabase_prediction_results'));
   await db.exec(sql('supabase_prediction_results'));
+  await db.exec('grant all on public.patient_prediction_results to service_role');
   // A broad legacy permissive policy must not bypass the restrictive guards.
   await db.exec(`create policy legacy_open_recommendations on patient_recommendations
     for all to authenticated using (true) with check (true)`);
@@ -124,6 +129,13 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
   const asAnon = (action) => db.transaction(async (tx) => {
     await tx.query("select set_config('request.jwt.claims', '{}', true)");
     await tx.exec('set local role anon');
+    return action(tx);
+  });
+  const asServiceRole = (action) => db.transaction(async (tx) => {
+    await tx.query("select set_config('request.jwt.claims', $1, true)", [
+      JSON.stringify({ sub: id(1), role: 'service_role' }),
+    ]);
+    await tx.exec('set local role service_role');
     return action(tx);
   });
   const adminCall = (statement, params = []) => asAdmin(async (tx) => {
@@ -539,19 +551,41 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     assert.ok(patientSeesOnlyApprovedRows.rows.every((row) => row.status === 'approved'));
   });
 
-  await t.test('saved predictions are shared with the owner and assigned doctor, and remain immutable', async () => {
+  await t.test('saved prediction submission origin is server-stamped and shared snapshots remain immutable', async () => {
     await adminCall('select admin_set_patient_assignment($1, $2) as data', ['PT-000001', id(10)]);
-    const insert = `insert into patient_prediction_results(id,patient_id,event_summary,engine,output,model_sha256)
-      values($1,$2,'Baseline','gru',$3,'model-v1')`;
-    await asAccount(2, tx => tx.query(insert, [id(90), 'PT-000001', JSON.stringify({patient_id:'PT-000001', baseline_end:120})]));
+    const insert = `insert into patient_prediction_results
+      (id,patient_id,event_summary,engine,output,model_sha256,submission_origin)
+      values($1,$2,'Baseline','gru',$3,'model-v1',$4)`;
+
+    // The Patient is allowed to save its own browser result, but cannot claim
+    // that it was inserted through the service role.
+    await asAccount(2, tx => tx.query(insert, [
+      id(90), 'PT-000001', JSON.stringify({patient_id:'PT-000001', baseline_end:120}), 'service_role',
+    ]));
+    let ownerRows = await asAccount(2, tx => tx.query('select * from patient_prediction_results'));
+    assert.equal(ownerRows.rows.length, 1);
+    assert.equal(ownerRows.rows[0].model_sha256, 'model-v1');
+    assert.equal(ownerRows.rows[0].submission_origin, 'authenticated_client');
+
+    // A service-role insert is marked separately even if the submitted field
+    // tries to claim the authenticated-client route.
+    await asServiceRole(tx => tx.query(insert, [
+      id(93), 'PT-000001', JSON.stringify({patient_id:'PT-000001', baseline_end:121}), 'authenticated_client',
+    ]));
+    const allRows = await asAccount(2, tx => tx.query('select id,submission_origin from patient_prediction_results order by id'));
+    assert.deepEqual(allRows.rows, [
+      {id:id(90),submission_origin:'authenticated_client'},
+      {id:id(93),submission_origin:'service_role'},
+    ]);
+
     for (const n of [1, 2, 10]) {
       const result = await asAccount(n, tx => tx.query('select * from patient_prediction_results'));
-      assert.equal(result.rows.length, 1);
-      assert.equal(result.rows[0].model_sha256, 'model-v1');
+      assert.equal(result.rows.length, 2);
+      assert.ok(result.rows.every(row => ['authenticated_client','service_role'].includes(row.submission_origin)));
     }
     assert.equal((await asAccount(3, tx => tx.query('select * from patient_prediction_results'))).rows.length, 0);
-    await assert.rejects(asAccount(3, tx => tx.query(insert, [id(91), 'PT-000001', JSON.stringify({patient_id:'PT-000001'})])), /row-level security/);
-    await assert.rejects(asAccount(2, tx => tx.query(insert, [id(92), 'PT-000001', '{}'])), /check constraint/);
+    await assert.rejects(asAccount(3, tx => tx.query(insert, [id(91), 'PT-000001', JSON.stringify({patient_id:'PT-000001'}), 'authenticated_client'])), /row-level security/);
+    await assert.rejects(asAccount(2, tx => tx.query(insert, [id(92), 'PT-000001', JSON.stringify({patient_id:'PT-000002'}), 'authenticated_client'])), /check constraint/);
     await assert.rejects(asAccount(2, tx => tx.query("update patient_prediction_results set model_sha256='tampered'")), /permission denied/);
     await assert.rejects(asAnon(tx => tx.query('select * from patient_prediction_results')), /permission denied/);
     await adminCall("select admin_set_account_status($1, 'suspended') as data", [id(2)]);

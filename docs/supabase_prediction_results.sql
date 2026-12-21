@@ -67,6 +67,9 @@ comment on column public.patient_prediction_results.submission_origin is
 alter table public.patient_prediction_results enable row level security;
 revoke all on public.patient_prediction_results from public, anon, authenticated;
 grant select, insert on public.patient_prediction_results to authenticated;
+-- The Supabase service role is the trusted server-side database caller. Its
+-- JWT role is stamped separately; the stamp does not prove model inference.
+grant all on public.patient_prediction_results to service_role;
 
 create or replace function public.can_access_prediction_results(p_patient_id text)
 returns boolean language sql stable security definer set search_path = '' as $$

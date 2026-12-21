@@ -95,7 +95,6 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
   await db.exec(recommendationRls);
   await db.exec(sql('supabase_prediction_results'));
   await db.exec(sql('supabase_prediction_results'));
-  await db.exec('grant all on public.patient_prediction_results to service_role');
   // A broad legacy permissive policy must not bypass the restrictive guards.
   await db.exec(`create policy legacy_open_recommendations on patient_recommendations
     for all to authenticated using (true) with check (true)`);

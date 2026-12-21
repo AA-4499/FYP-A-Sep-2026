@@ -56,6 +56,7 @@ def _row(
     scenario=None,
     engine="gru",
     model_sha=MODEL_SHA,
+    submission_origin="authenticated_client",
 ):
     if scenario is None:
         scenario = [120.0, 86.0, 65.0]
@@ -100,6 +101,7 @@ def _row(
         "patient_id": patient_id,
         "engine": engine,
         "model_sha256": model_sha,
+        "submission_origin": submission_origin,
         "created_at": "2026-12-11T00:00:00Z",
         "event_summary": "Synthetic test scenario",
         "submission_origin": "authenticated_client",

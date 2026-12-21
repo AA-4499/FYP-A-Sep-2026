@@ -41,6 +41,12 @@ security definer
 set search_path = ''
 as $$
 begin
+  -- Preserve the original insert-route stamp if a trusted service later updates
+  -- another snapshot field. It describes who inserted the row, not who last wrote it.
+  if tg_op = 'UPDATE' then
+    new.submission_origin := old.submission_origin;
+    return new;
+  end if;
   if auth.role() = 'service_role' then
     new.submission_origin := 'service_role';
   elsif auth.role() = 'authenticated' then

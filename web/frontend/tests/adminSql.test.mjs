@@ -577,6 +577,15 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
       {id:id(90),submission_origin:'authenticated_client'},
       {id:id(93),submission_origin:'service_role'},
     ]);
+    await asServiceRole(tx => tx.query(
+      "update patient_prediction_results set submission_origin='authenticated_client' where id=$1",
+      [id(93)],
+    ));
+    const preservedOrigin = await asAccount(2, tx => tx.query(
+      'select submission_origin from patient_prediction_results where id=$1',
+      [id(93)],
+    ));
+    assert.equal(preservedOrigin.rows[0].submission_origin, 'service_role', 'Updates must not rewrite the original insert-origin stamp');
 
     for (const n of [1, 2, 10]) {
       const result = await asAccount(n, tx => tx.query('select * from patient_prediction_results'));

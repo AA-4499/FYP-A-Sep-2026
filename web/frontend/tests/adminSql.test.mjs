@@ -604,8 +604,14 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     // disabled only in this isolated PGlite database, then the migration is rerun.
     await db.exec('alter table public.patient_prediction_results disable trigger patient_prediction_results_stamp_submission_origin');
     await db.exec('alter table public.patient_prediction_results alter column submission_origin drop not null');
+    await db.exec('alter table public.patient_prediction_results drop constraint patient_prediction_results_submission_origin_check');
+    await db.exec(`alter table public.patient_prediction_results
+      add constraint patient_prediction_results_submission_origin_check
+      check (submission_origin in ('authenticated_client', 'service_role'))`);
     await db.query('update public.patient_prediction_results set submission_origin=null where id=$1', [id(90)]);
     await db.exec('alter table public.patient_prediction_results enable trigger patient_prediction_results_stamp_submission_origin');
+    // Re-run against the simulated older, narrower check constraint. The migration
+    // must remove it before the UPDATE trigger writes legacy_unknown.
     await db.exec(sql('supabase_prediction_results'));
     const legacyRow = await asAccount(2, tx => tx.query(
       'select submission_origin from patient_prediction_results where id=$1',

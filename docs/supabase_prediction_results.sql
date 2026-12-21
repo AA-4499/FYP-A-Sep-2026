@@ -21,6 +21,10 @@ create index if not exists patient_prediction_results_patient_time_idx
 -- output was independently recomputed by a trusted inference service.
 alter table public.patient_prediction_results
   add column if not exists submission_origin text;
+-- Drop an older, narrower origin check before backfilling legacy rows; otherwise
+-- the legacy_unknown value could be rejected by that previous constraint.
+alter table public.patient_prediction_results
+  drop constraint if exists patient_prediction_results_submission_origin_check;
 update public.patient_prediction_results
    set submission_origin = 'legacy_unknown'
  where submission_origin is null;
@@ -28,8 +32,6 @@ alter table public.patient_prediction_results
   alter column submission_origin set default 'authenticated_client';
 alter table public.patient_prediction_results
   alter column submission_origin set not null;
-alter table public.patient_prediction_results
-  drop constraint if exists patient_prediction_results_submission_origin_check;
 alter table public.patient_prediction_results
   add constraint patient_prediction_results_submission_origin_check
   check (submission_origin in ('authenticated_client', 'service_role', 'legacy_unknown'));

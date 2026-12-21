@@ -39,7 +39,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $$
 begin
   if auth.role() = 'service_role' then
     new.submission_origin := 'service_role';
@@ -50,7 +50,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 revoke all on function public.stamp_prediction_result_submission_origin() from public, anon, authenticated;
 drop trigger if exists patient_prediction_results_stamp_submission_origin on public.patient_prediction_results;
 create trigger patient_prediction_results_stamp_submission_origin

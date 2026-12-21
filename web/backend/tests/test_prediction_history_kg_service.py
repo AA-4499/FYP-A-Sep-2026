@@ -142,9 +142,11 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
 
         response = Mock(ok=True)
         response.json.return_value = [valid, missing_patient, blank_patient, other_patient]
-        with patch.object(history_kg, "supabase_config", return_value=("https://example.test", "secret-key")), \\
-             patch.object(history_kg, "supabase_headers", return_value={"apikey": "secret-key"}), \\
-             patch.object(history_kg.requests, "get", return_value=response) as get_mock:
+        with (
+            patch.object(history_kg, "supabase_config", return_value=("https://example.test", "secret-key")),
+            patch.object(history_kg, "supabase_headers", return_value={"apikey": "secret-key"}),
+            patch.object(history_kg.requests, "get", return_value=response) as get_mock,
+        ):
             rows = history_kg.fetch_recent_prediction_results("record-a")
 
         self.assertEqual([valid], rows)

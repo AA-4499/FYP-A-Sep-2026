@@ -199,7 +199,7 @@ def fetch_recent_prediction_results(patient_id: str, limit: int = _MAX_PREDICTIO
     valid_rows = [
         dict(row)
         for row in rows
-        if isinstance(row, Mapping) and str(row.get("patient_id") or pid) == pid
+        if isinstance(row, Mapping) and str(row.get("patient_id") or "").strip() == pid
     ]
     return valid_rows[:capped]
 

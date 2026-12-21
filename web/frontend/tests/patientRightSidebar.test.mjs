@@ -490,6 +490,8 @@ test('Doctor What-If + KG analysis sends only the selected saved prediction UUID
           predictionId,
           savedAt: '2026-12-20T10:15:00Z',
           engine: 'gru',
+          submissionOrigin: 'authenticated_client',
+          submissionCaveat: 'Supabase records insertion role only; the API did not independently rerun inference.',
           horizonMinutes: 30,
           sampleCount: 2,
           eventKinds: ['activity'],
@@ -542,6 +544,8 @@ test('Doctor What-If + KG analysis sends only the selected saved prediction UUID
 
     const rendered = JSON.stringify(tree.toJSON());
     assert.ok(rendered.includes('Saved What-If model context'), 'Analysis result should identify the model context');
+    assert.ok(rendered.includes('Authenticated client'), 'The Doctor should see the Supabase-stamped insertion route');
+    assert.ok(rendered.includes('did not independently rerun inference'), 'The Doctor should see that insertion origin does not prove inference execution');
     assert.ok(rendered.includes('Model output only—not an observed response'), 'Analysis result must include the non-observed/non-causal caveat');
     assert.ok(rendered.includes('130.0'), 'Baseline endpoint should be rendered');
     assert.ok(rendered.includes('115.0'), 'Scenario endpoint should be rendered');

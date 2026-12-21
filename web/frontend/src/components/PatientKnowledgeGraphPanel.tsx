@@ -134,6 +134,8 @@ export interface WhatIfScenarioContext {
   predictionId: string;
   savedAt?: string | null;
   engine: "gru";
+  submissionOrigin: "authenticated_client" | "service_role";
+  submissionCaveat: string;
   horizonMinutes: number;
   sampleCount: number;
   eventKinds: string[];
@@ -1889,6 +1891,15 @@ export function PatientKnowledgeGraphPanel({
               <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-2.5 py-2 text-[10px] leading-4 text-indigo-950" data-testid="whatif-analysis-context">
                 <p className="font-semibold">Saved What-If model context · {analysis.whatIfScenario.engine.toUpperCase()}</p>
                 <p>
+                  Submission route recorded by Supabase:{" "}
+                  <strong>
+                    {analysis.whatIfScenario.submissionOrigin === "service_role"
+                      ? "Service role"
+                      : "Authenticated client"}
+                  </strong>
+                  . This identifies the insertion role only.
+                </p>
+                <p>
                   {analysis.whatIfScenario.eventKinds.length
                     ? analysis.whatIfScenario.eventKinds.join(", ")
                     : "Saved scenario"}{" "}
@@ -1900,6 +1911,9 @@ export function PatientKnowledgeGraphPanel({
                   {" "}({formatSignedMgDl(analysis.whatIfScenario.scenarioMinusBaselineEndMgDl)})
                 </p>
                 <p className="mt-1 text-indigo-800">
+                  {analysis.whatIfScenario.submissionCaveat}
+                </p>
+                <p className="text-indigo-800">
                   Model output only—not an observed response or evidence that a planned event caused the difference.
                 </p>
               </div>

@@ -85,7 +85,7 @@ def _fetch_saved_prediction(patient_id: str, prediction_id: str) -> Dict[str, An
             f"{url}/rest/v1/patient_prediction_results",
             headers=supabase_headers(key),
             params={
-                "select": "id,patient_id,created_at,event_summary,engine,output,model_sha256",
+                "select": "id,patient_id,created_at,event_summary,engine,output,model_sha256,submission_origin",
                 "id": f"eq.{prediction_id}",
                 "patient_id": f"eq.{patient_id}",
                 "limit": "2",
@@ -263,6 +263,11 @@ def _load_validated_saved_prediction(patient_id: str, raw_prediction_id: Any) ->
         raise LookupError("No saved prediction matches this patient and prediction ID.")
     if str(row.get("engine") or "") != SUPPORTED_ENGINE:
         raise GuardrailPredictionValidationError("Only saved GRU What-If predictions are supported.")
+    submission_origin = str(row.get("submission_origin") or "").strip()
+    if submission_origin not in {"authenticated_client", "service_role"}:
+        raise GuardrailPredictionValidationError(
+            "The saved prediction does not have a recognised Supabase submission-origin stamp."
+        )
 
     model_sha = str(row.get("model_sha256") or "").casefold()
     output = _json_object(row.get("output"), "forecast")
@@ -284,6 +289,7 @@ def _load_validated_saved_prediction(patient_id: str, raw_prediction_id: Any) ->
     return {
         "prediction_id": prediction_id,
         "model_sha256": model_sha,
+        "submission_origin": submission_origin,
         "row": row,
         "output": output,
         "baseline": baseline,
@@ -318,6 +324,12 @@ def get_saved_whatif_context(patient_id: str, prediction_id: str) -> Dict[str, A
         "predictionId": saved["prediction_id"],
         "savedAt": str(saved_at)[:64] if isinstance(saved_at, str) and saved_at.strip() else None,
         "engine": SUPPORTED_ENGINE,
+        "submissionOrigin": saved["submission_origin"],
+        "submissionCaveat": (
+            "Supabase records the insertion role only. The API checked patient binding and "
+            "forecast structure but did not independently rerun inference; this stamp is not "
+            "proof that the model was executed by a trusted server."
+        ),
         "horizonMinutes": int(saved["horizons"][-1]),
         "sampleCount": len(saved["horizons"]),
         "eventKinds": sorted(str(kind) for kind in saved["event_kinds"] if kind in {"meal", "bolus", "activity"}),

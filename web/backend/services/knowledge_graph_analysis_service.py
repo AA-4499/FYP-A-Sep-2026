@@ -458,6 +458,9 @@ def _whatif_scenario_context(value: Any) -> Optional[Dict[str, Any]]:
         return None
     if sample_count < 1 or event_count < 0 or abs(delta - (scenario_end - base_end)) > 0.11:
         return None
+    submission_origin = value.get("submissionOrigin")
+    if submission_origin not in {"authenticated_client", "service_role"}:
+        return None
     raw_kinds = value.get("eventKinds")
     if not isinstance(raw_kinds, list):
         return None
@@ -470,6 +473,12 @@ def _whatif_scenario_context(value: Any) -> Optional[Dict[str, Any]]:
         "predictionId": str(value.get("predictionId") or "")[:36],
         "savedAt": str(value.get("savedAt") or "")[:64] or None,
         "engine": "gru",
+        "submissionOrigin": submission_origin,
+        "submissionCaveat": (
+            "Supabase records the insertion role only. The API checked patient binding and "
+            "forecast structure but did not independently rerun inference; this stamp is not "
+            "proof that the model was executed by a trusted server."
+        ),
         "horizonMinutes": int(horizon),
         "sampleCount": int(sample_count),
         "eventKinds": kinds,
@@ -770,6 +779,10 @@ def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
             f"scenario endpoint {scenario_end} mg/dL ({sign}{delta} mg/dL) over "
             f"{whatif_scenario['horizonMinutes']} minutes. This is model output, not an observed response or causal effect."
         )
+        observations.append(
+            "Submission route recorded by Supabase: " + whatif_scenario["submissionOrigin"] +
+            ". This records the insertion role only; the API did not independently rerun inference."
+        )
     cgm_window = context.get("cgmWindow")
     if isinstance(cgm_window, Mapping):
         if cgm_window.get("status") == "adequate_coverage":
@@ -827,7 +840,9 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "or claim causation. Do not state that a forecast or a single measurement proves an outcome. "
         "Only use relationships explicitly marked reviewed in the supplied context. "
         "Unreviewed candidate relationships are excluded and must never be treated as evidence. "
-        "The whatIfScenario field, when present, is a server-validated saved model comparison, not clinical evidence. "
+        "The whatIfScenario field, when present, is a patient-bound, structure-checked stored model snapshot, not clinical evidence. "
+        "Its submissionOrigin records the Supabase JWT insertion role only; it does not prove that model inference was independently executed by a trusted server. "
+        "Do not infer execution authenticity from either insertion route. "
         "Do not claim that a planned meal, insulin or activity event caused any forecast difference. "
         "Do not turn model deltas into treatment, insulin, food or exercise instructions. It may only be "
         "described as an exploratory modelled pattern for the Doctor to inspect. "
@@ -867,6 +882,7 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
             for key in (
                 "engine", "horizonMinutes", "sampleCount", "eventKinds", "eventCount",
                 "baseline", "scenario", "scenarioMinusBaselineEndMgDl", "interpretation",
+                "submissionOrigin", "submissionCaveat",
             )
             if key in whatif_scenario
         }

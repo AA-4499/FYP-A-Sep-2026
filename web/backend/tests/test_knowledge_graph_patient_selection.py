@@ -79,6 +79,7 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
             "predictionId": "b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a",
             "savedAt": "2026-12-11T00:00:00Z",
             "engine": "gru",
+            "submissionOrigin": "authenticated_client",
             "horizonMinutes": 30,
             "sampleCount": 2,
             "eventKinds": ["activity", "meal"],
@@ -95,6 +96,8 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
             whatif_context=whatif_context,
         )
         self.assertEqual(whatif_context["predictionId"], context["whatIfScenario"]["predictionId"])
+        self.assertEqual("authenticated_client", context["whatIfScenario"]["submissionOrigin"])
+        self.assertIn("did not independently rerun inference", context["whatIfScenario"]["submissionCaveat"])
         self.assertEqual(0, context["matchedConceptCount"])
         self.assertEqual([], context["reviewedRelationshipSourceRefs"])
 
@@ -280,6 +283,8 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
             "predictionId": "b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a",
             "savedAt": "2026-12-20T10:15:00+00:00",
             "engine": "gru",
+            "submissionOrigin": "authenticated_client",
+            "submissionCaveat": "Supabase records insertion role only; the API did not independently rerun inference.",
             "horizonMinutes": 30,
             "sampleCount": 2,
             "eventKinds": ["activity"],
@@ -352,11 +357,15 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertIn('"whatIfScenario":{', user_context)
         self.assertIn('"scenarioMinusBaselineEndMgDl":-15.0', user_context)
         self.assertIn('"eventKinds":["activity"]', user_context)
+        self.assertIn('"submissionOrigin":"authenticated_client"', user_context)
+        self.assertIn("did not independently rerun inference", user_context)
         self.assertNotIn(whatif_context["predictionId"], user_context)
         self.assertNotIn(whatif_context["savedAt"], user_context)
         self.assertNotIn("model_sha256", user_context)
         system_context = request_payload["input"][0]["content"][0]["text"]
         self.assertIn("not clinical evidence", system_context)
+        self.assertIn("does not prove that model inference was independently executed", system_context)
+        self.assertIn("Do not infer execution authenticity", system_context)
         self.assertIn("Do not claim that a planned meal, insulin or activity event caused", system_context)
         self.assertEqual("2026-12-19T11:45:00+00:00", result["recordedCgmWindow"]["windowEnd"])
 

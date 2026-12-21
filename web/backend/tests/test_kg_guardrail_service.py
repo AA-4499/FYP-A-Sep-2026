@@ -102,6 +102,7 @@ def _row(
         "model_sha256": model_sha,
         "created_at": "2026-12-11T00:00:00Z",
         "event_summary": "Synthetic test scenario",
+        "submission_origin": "authenticated_client",
         "output": output,
     }
 
@@ -160,6 +161,8 @@ class KGGuardrailServiceTests(unittest.TestCase):
 
         self.assertEqual(PREDICTION_ID, context["predictionId"])
         self.assertEqual("gru", context["engine"])
+        self.assertEqual("authenticated_client", context["submissionOrigin"])
+        self.assertIn("did not independently rerun inference", context["submissionCaveat"])
         self.assertEqual(30, context["horizonMinutes"])
         self.assertEqual(2, context["sampleCount"])
         self.assertEqual(["activity", "bolus"], context["eventKinds"])
@@ -178,6 +181,9 @@ class KGGuardrailServiceTests(unittest.TestCase):
                 guardrails.get_saved_whatif_context(PATIENT_ID, PREDICTION_ID)
 
     def test_saved_whatif_context_rejects_invalid_uuid_and_unsupported_engine(self):
+        with patch.object(guardrails, "_fetch_saved_prediction", return_value=_row(submission_origin="forged")):
+            with self.assertRaises(guardrails.GuardrailPredictionValidationError):
+                guardrails.get_saved_whatif_context(PATIENT_ID, PREDICTION_ID)
         with self.assertRaises(guardrails.GuardrailPredictionValidationError):
             guardrails.get_saved_whatif_context(PATIENT_ID, "not-a-uuid")
         with patch.object(guardrails, "_fetch_saved_prediction", return_value=_row(engine="physiology")):
@@ -197,6 +203,7 @@ class KGGuardrailServiceTests(unittest.TestCase):
         self.assertEqual(PREDICTION_ID, result["id"])
         self.assertEqual(f"eq.{PREDICTION_ID}", get.call_args.kwargs["params"]["id"])
         self.assertEqual(f"eq.{PATIENT_ID}", get.call_args.kwargs["params"]["patient_id"])
+        self.assertIn("submission_origin", get.call_args.kwargs["params"]["select"])
 
     def test_high_glucose_signal_requires_reviewed_hyperglycemia_edge(self):
         self.row["output"]["scenario"][1]["value"] = 190.0

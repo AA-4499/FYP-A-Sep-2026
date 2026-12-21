@@ -264,7 +264,7 @@ def _load_validated_saved_prediction(patient_id: str, raw_prediction_id: Any) ->
     if str(row.get("engine") or "") != SUPPORTED_ENGINE:
         raise GuardrailPredictionValidationError("Only saved GRU What-If predictions are supported.")
     submission_origin = str(row.get("submission_origin") or "").strip()
-    if submission_origin not in {"authenticated_client", "service_role"}:
+    if submission_origin not in {"authenticated_client", "service_role", "legacy_unknown"}:
         raise GuardrailPredictionValidationError(
             "The saved prediction does not have a recognised Supabase submission-origin stamp."
         )
@@ -326,9 +326,15 @@ def get_saved_whatif_context(patient_id: str, prediction_id: str) -> Dict[str, A
         "engine": SUPPORTED_ENGINE,
         "submissionOrigin": saved["submission_origin"],
         "submissionCaveat": (
-            "Supabase records the insertion role only. The API checked patient binding and "
-            "forecast structure but did not independently rerun inference; this stamp is not "
-            "proof that the model was executed by a trusted server."
+            "This legacy snapshot predates the Supabase insertion-origin stamp, so its original "
+            "JWT role is unknown. The API checked patient binding and forecast structure but "
+            "did not independently rerun inference; do not infer a server execution route."
+            if saved["submission_origin"] == "legacy_unknown"
+            else (
+                "Supabase records the insertion role only. The API checked patient binding and "
+                "forecast structure but did not independently rerun inference; this stamp is not "
+                "proof that the model was executed by a trusted server."
+            )
         ),
         "horizonMinutes": int(saved["horizons"][-1]),
         "sampleCount": len(saved["horizons"]),

@@ -599,6 +599,19 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
     await adminCall("select admin_set_account_status($1, 'suspended') as data", [id(2)]);
     assert.equal((await asAccount(2, tx => tx.query('select * from patient_prediction_results'))).rows.length, 0);
     await adminCall("select admin_set_account_status($1, 'active') as data", [id(2)]);
+
+    // Simulate a pre-provenance row: the trigger/NOT NULL guard are temporarily
+    // disabled only in this isolated PGlite database, then the migration is rerun.
+    await db.exec('alter table public.patient_prediction_results disable trigger patient_prediction_results_stamp_submission_origin');
+    await db.exec('alter table public.patient_prediction_results alter column submission_origin drop not null');
+    await db.query('update public.patient_prediction_results set submission_origin=null where id=$1', [id(90)]);
+    await db.exec('alter table public.patient_prediction_results enable trigger patient_prediction_results_stamp_submission_origin');
+    await db.exec(sql('supabase_prediction_results'));
+    const legacyRow = await asAccount(2, tx => tx.query(
+      'select submission_origin from patient_prediction_results where id=$1',
+      [id(90)],
+    ));
+    assert.equal(legacyRow.rows[0].submission_origin, 'legacy_unknown', 'Existing snapshots must not be assigned invented authenticated provenance');
   });
 
   await t.test('RLS scopes clinical reads to the assigned or owned record and to active accounts', async () => {

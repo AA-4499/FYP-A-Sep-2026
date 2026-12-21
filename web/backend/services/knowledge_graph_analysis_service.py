@@ -459,7 +459,7 @@ def _whatif_scenario_context(value: Any) -> Optional[Dict[str, Any]]:
     if sample_count < 1 or event_count < 0 or abs(delta - (scenario_end - base_end)) > 0.11:
         return None
     submission_origin = value.get("submissionOrigin")
-    if submission_origin not in {"authenticated_client", "service_role"}:
+    if submission_origin not in {"authenticated_client", "service_role", "legacy_unknown"}:
         return None
     raw_kinds = value.get("eventKinds")
     if not isinstance(raw_kinds, list):
@@ -475,9 +475,15 @@ def _whatif_scenario_context(value: Any) -> Optional[Dict[str, Any]]:
         "engine": "gru",
         "submissionOrigin": submission_origin,
         "submissionCaveat": (
-            "Supabase records the insertion role only. The API checked patient binding and "
-            "forecast structure but did not independently rerun inference; this stamp is not "
-            "proof that the model was executed by a trusted server."
+            "This legacy snapshot predates the Supabase insertion-origin stamp, so its original "
+            "JWT role is unknown. The API checked patient binding and forecast structure but "
+            "did not independently rerun inference; do not infer a server execution route."
+            if submission_origin == "legacy_unknown"
+            else (
+                "Supabase records the insertion role only. The API checked patient binding and "
+                "forecast structure but did not independently rerun inference; this stamp is not "
+                "proof that the model was executed by a trusted server."
+            )
         ),
         "horizonMinutes": int(horizon),
         "sampleCount": int(sample_count),
@@ -779,10 +785,16 @@ def _local_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
             f"scenario endpoint {scenario_end} mg/dL ({sign}{delta} mg/dL) over "
             f"{whatif_scenario['horizonMinutes']} minutes. This is model output, not an observed response or causal effect."
         )
-        observations.append(
-            "Submission route recorded by Supabase: " + whatif_scenario["submissionOrigin"] +
-            ". This records the insertion role only; the API did not independently rerun inference."
-        )
+        if whatif_scenario["submissionOrigin"] == "legacy_unknown":
+            observations.append(
+                "The saved What-If snapshot predates submission-origin stamping; its original JWT role is unknown. "
+                "The API did not independently rerun inference."
+            )
+        else:
+            observations.append(
+                "Submission JWT role recorded by Supabase: " + whatif_scenario["submissionOrigin"] +
+                ". This records the insertion role only; the API did not independently rerun inference."
+            )
     cgm_window = context.get("cgmWindow")
     if isinstance(cgm_window, Mapping):
         if cgm_window.get("status") == "adequate_coverage":
@@ -841,8 +853,8 @@ def _openai_analysis(context: Mapping[str, Any]) -> Dict[str, Any]:
         "Only use relationships explicitly marked reviewed in the supplied context. "
         "Unreviewed candidate relationships are excluded and must never be treated as evidence. "
         "The whatIfScenario field, when present, is a patient-bound, structure-checked stored model snapshot, not clinical evidence. "
-        "Its submissionOrigin records the Supabase JWT insertion role only; it does not prove that model inference was independently executed by a trusted server. "
-        "Do not infer execution authenticity from either insertion route. "
+        "Its submissionOrigin records the Supabase JWT insertion role only; `legacy_unknown` means no original stamp exists and the role cannot be recovered. This metadata does not prove that model inference was independently executed by a trusted server. "
+        "Do not infer execution authenticity from any insertion role. "
         "Do not claim that a planned meal, insulin or activity event caused any forecast difference. "
         "Do not turn model deltas into treatment, insulin, food or exercise instructions. It may only be "
         "described as an exploratory modelled pattern for the Doctor to inspect. "

@@ -105,6 +105,26 @@ class KnowledgeGraphAnalysisTests(unittest.TestCase):
         self.assertEqual(whatif_context["predictionId"], local["whatIfScenario"]["predictionId"])
         self.assertTrue(any("Saved What-If model comparison" in item for item in local["observations"]))
 
+    def test_legacy_whatif_submission_origin_remains_unknown(self):
+        value = {
+            "predictionId": "b3c3e2c0-9b59-4d7e-a1e3-4f72a2a71d4a",
+            "engine": "gru",
+            "submissionOrigin": "legacy_unknown",
+            "horizonMinutes": 30,
+            "sampleCount": 2,
+            "eventKinds": [],
+            "eventCount": 0,
+            "baseline": {"minimumMgDl": 120.0, "maximumMgDl": 130.0, "endMgDl": 125.0},
+            "scenario": {"minimumMgDl": 118.0, "maximumMgDl": 128.0, "endMgDl": 123.0},
+            "scenarioMinusBaselineEndMgDl": -2.0,
+            "interpretation": "Saved model comparison only.",
+        }
+        normalised = analysis_service._whatif_scenario_context(value)
+        self.assertEqual("legacy_unknown", normalised["submissionOrigin"])
+        self.assertIn("original JWT role is unknown", normalised["submissionCaveat"])
+        self.assertNotIn("authenticated_client", normalised["submissionCaveat"])
+        self.assertNotIn("service_role", normalised["submissionCaveat"])
+
     def test_candidate_relationships_are_excluded_from_analysis(self):
         patient_graph = {"elements": {"nodes": [
             {"data": {"id": "patient", "label": "Patient", "kind": "Patient"}},

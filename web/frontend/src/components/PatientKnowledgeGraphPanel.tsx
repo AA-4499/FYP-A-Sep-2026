@@ -134,7 +134,7 @@ export interface WhatIfScenarioContext {
   predictionId: string;
   savedAt?: string | null;
   engine: "gru";
-  submissionOrigin: "authenticated_client" | "service_role";
+  submissionOrigin: "authenticated_client" | "service_role" | "legacy_unknown";
   submissionCaveat: string;
   horizonMinutes: number;
   sampleCount: number;
@@ -1895,7 +1895,9 @@ export function PatientKnowledgeGraphPanel({
                   <strong>
                     {analysis.whatIfScenario.submissionOrigin === "service_role"
                       ? "service_role"
-                      : "authenticated (user JWT)"}
+                      : analysis.whatIfScenario.submissionOrigin === "authenticated_client"
+                      ? "authenticated (user JWT)"
+                      : "legacy snapshot (origin unknown)"}
                   </strong>
                   . This records the JWT role only, not whether a browser or backend sent the request.
                 </p>

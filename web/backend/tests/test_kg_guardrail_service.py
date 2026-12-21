@@ -176,6 +176,15 @@ class KGGuardrailServiceTests(unittest.TestCase):
             self.assertNotIn(forbidden, serialised)
         self.assertIn("not an observed clinical response", context["interpretation"])
 
+    def test_saved_whatif_context_preserves_service_role_and_legacy_unknown(self):
+        for origin in ("service_role", "legacy_unknown"):
+            with patch.object(guardrails, "_fetch_saved_prediction", return_value=_row(submission_origin=origin)):
+                context = guardrails.get_saved_whatif_context(PATIENT_ID, PREDICTION_ID)
+            self.assertEqual(origin, context["submissionOrigin"])
+            self.assertIn("did not independently rerun inference", context["submissionCaveat"])
+            if origin == "legacy_unknown":
+                self.assertIn("original JWT role is unknown", context["submissionCaveat"])
+
     def test_saved_whatif_context_is_patient_bound(self):
         with patch.object(guardrails, "_fetch_saved_prediction", return_value=_row(patient_id="P-02")):
             with self.assertRaises(LookupError):

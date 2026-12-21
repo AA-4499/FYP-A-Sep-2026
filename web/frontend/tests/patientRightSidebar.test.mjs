@@ -556,6 +556,13 @@ test('Doctor What-If + KG analysis sends only the selected saved prediction UUID
   }
 });
 
+test('Doctor What-If UI distinguishes legacy snapshots whose original submission role is unknown', () => {
+  const source = readFileSync(new URL('../src/components/PatientKnowledgeGraphPanel.tsx', import.meta.url), 'utf8');
+  assert.ok(source.includes('"legacy snapshot (origin unknown)"'));
+  assert.ok(source.includes('analysis.whatIfScenario.submissionOrigin === "authenticated_client"'));
+  assert.ok(source.includes('Supabase JWT role at insert'));
+});
+
 test('Graph Analysis with no provenance-complete recommendation draft does not expose the draft action', async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async (url) => {

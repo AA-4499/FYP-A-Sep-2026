@@ -109,6 +109,7 @@ An absent warning or unavailable guardrail result is not clinical clearance.
 | SHAP-04 | Include legacy ablation or non-GRU prediction. | No SHAP-to-concept links. |
 | SHAP-05 | Reload/recompose the same graph. | No duplicate model-attribution edges; link count stays stable. |
 | SHAP-06 | Compare Aura graph state before/after graph read. | No ontology node or clinical relationship written by this viewer feature. |
+| SHAP-09 | View the graph direction legend with both exact SHAP and legacy ablation explanations available. | Direction labels are neutral (**Explanation + Raises** / **Explanation − Lowers**); they do not imply that every explanation is SHAP. |
 | SHAP-07 | Select an exact grouped SHAP saved prediction and inspect its feature list/details. | It is labelled **Ranked SHAP Feature Impact** / **SHAP impact**; only the exact allowlisted keys can have viewer-only concept links. |
 | SHAP-08 | Select a legacy saved explanation created by the older ablation fallback. | It is labelled **Ranked legacy ablation sensitivity** / **Ablation delta** with **Legacy ablation** warning and an “ablation details” pop-out label; it is never described as exact grouped SHAP and receives no ontology model-attribution links. |
 

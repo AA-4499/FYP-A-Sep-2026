@@ -447,7 +447,10 @@ test('PatientKnowledgeGraphPanel renders canvas controls, Predictions & SHAP fil
     const predChip = chips.find((b) => hasText(b, 'Predictions & SHAP'));
     assert.ok(predChip, 'Expected Predictions & SHAP filter chip');
     const renderedAll = JSON.stringify(tree.toJSON());
-    assert.ok(renderedAll.includes('SHAP + Raises'));
+    assert.ok(renderedAll.includes('Explanation + Raises'));
+    assert.ok(
+      renderedAll.includes('Explanation &minus; Lowers') || renderedAll.includes('Explanation − Lowers'),
+    );
     assert.ok(renderedAll.includes('SHAP'));
 
     // Click Predictions & SHAP filter chip.

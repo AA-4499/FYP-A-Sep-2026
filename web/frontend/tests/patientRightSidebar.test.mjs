@@ -1199,7 +1199,6 @@ test('Legacy ablation history is never labelled as exact SHAP in the Doctor insp
               shapValue: -3.2,
               absShapValue: 3.2,
               direction: 'negative',
-              impactSummary: 'Lowers predicted glucose by -3.2 mg/dL (legacy ablation)',
               isLegacyAblation: true,
             },
           },
@@ -1250,6 +1249,9 @@ test('Legacy ablation history is never labelled as exact SHAP in the Doctor insp
     let rendered = JSON.stringify(tree.toJSON());
     assert.ok(rendered.includes('Ranked legacy ablation sensitivity'));
     assert.ok(!rendered.includes('Ranked SHAP Feature Impact'));
+    assert.ok(rendered.includes('Explanation + Raises'));
+    assert.ok(rendered.includes('Explanation &minus; Lowers') || rendered.includes('Explanation − Lowers'));
+    assert.ok(!rendered.includes('SHAP + Raises'));
 
     await act(async () => {
       lastTapHandler({ target: { id: () => shapId, data: () => 'shap_negative' } });
@@ -1257,6 +1259,8 @@ test('Legacy ablation history is never labelled as exact SHAP in the Doctor insp
     rendered = JSON.stringify(tree.toJSON());
     assert.ok(rendered.includes('Ablation delta'));
     assert.ok(!rendered.includes('SHAP impact'));
+    assert.ok(rendered.includes('Legacy ablation sensitivity for saved forecast'));
+    assert.ok(!rendered.includes('SHAP feature attribution for saved forecast'));
 
     const popoutButton = tree.root.findAllByType('button').find((button) =>
       renderedText(button.props.children).includes('Pop out details'),

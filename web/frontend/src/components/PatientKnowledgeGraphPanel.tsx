@@ -622,7 +622,9 @@ export function composeUnifiedPatientGraph(
           : category === "prediction"
           ? "Saved Digital Twin glucose forecast with feature attributions."
           : category === "shap_positive" || category === "shap_negative"
-          ? impactSummary || "SHAP feature attribution for saved forecast."
+          ? impactSummary || (isLegacyAblation
+              ? "Legacy ablation sensitivity for saved forecast."
+              : "SHAP feature attribution for saved forecast.")
           : "Reusable MedicalConcept from Neo4j Aura.";
 
       const details: Array<{ label: string; value: string }> = [
@@ -2003,14 +2005,14 @@ export function PatientKnowledgeGraphPanel({
           <span className="h-2 w-2 rounded-full bg-blue-500" /> Prediction
         </span>
         <span className="flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-rose-500" /> SHAP + Raises
+          <span className="h-2 w-2 rounded-full bg-rose-500" /> Explanation + Raises
         </span>
         <span className="flex items-center gap-1">
-          <span className="h-2 w-2 rounded-full bg-emerald-500" /> SHAP &minus; Lowers
+          <span className="h-2 w-2 rounded-full bg-emerald-500" /> Explanation &minus; Lowers
         </span>
       </div>
 
-      {/* Pop-out Prediction & SHAP Detail Modal */}
+      {/* Pop-out Prediction & Explanation Detail Modal */}
       {popoutNode && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4 backdrop-blur-[1px]"

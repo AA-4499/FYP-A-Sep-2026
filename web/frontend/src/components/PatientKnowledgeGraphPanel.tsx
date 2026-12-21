@@ -1891,13 +1891,13 @@ export function PatientKnowledgeGraphPanel({
               <div className="rounded-lg border border-indigo-200 bg-indigo-50/60 px-2.5 py-2 text-[10px] leading-4 text-indigo-950" data-testid="whatif-analysis-context">
                 <p className="font-semibold">Saved What-If model context · {analysis.whatIfScenario.engine.toUpperCase()}</p>
                 <p>
-                  Submission route recorded by Supabase:{" "}
+                  Supabase JWT role at insert:{" "}
                   <strong>
                     {analysis.whatIfScenario.submissionOrigin === "service_role"
-                      ? "Service role"
-                      : "Authenticated client"}
+                      ? "service_role"
+                      : "authenticated (user JWT)"}
                   </strong>
-                  . This identifies the insertion role only.
+                  . This records the JWT role only, not whether a browser or backend sent the request.
                 </p>
                 <p>
                   {analysis.whatIfScenario.eventKinds.length

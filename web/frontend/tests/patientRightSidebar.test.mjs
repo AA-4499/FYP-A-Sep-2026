@@ -544,7 +544,7 @@ test('Doctor What-If + KG analysis sends only the selected saved prediction UUID
 
     const rendered = JSON.stringify(tree.toJSON());
     assert.ok(rendered.includes('Saved What-If model context'), 'Analysis result should identify the model context');
-    assert.ok(rendered.includes('Authenticated client'), 'The Doctor should see the Supabase-stamped insertion route');
+    assert.ok(rendered.includes('authenticated (user JWT)'), 'The Doctor should see the Supabase-stamped JWT role');
     assert.ok(rendered.includes('did not independently rerun inference'), 'The Doctor should see that insertion origin does not prove inference execution');
     assert.ok(rendered.includes('Model output only—not an observed response'), 'Analysis result must include the non-observed/non-causal caveat');
     assert.ok(rendered.includes('130.0'), 'Baseline endpoint should be rendered');

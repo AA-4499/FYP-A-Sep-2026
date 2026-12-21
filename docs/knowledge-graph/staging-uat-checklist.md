@@ -33,6 +33,7 @@ Prepare and record fixture labels in the approved staging test sheet. Do not sto
 | Patient A profile | Synthetic T2DM profile and synthetic clinical rows |
 | CGM fixtures | Full 14-day window with >=70% occupied 15-minute intervals; another below 70%; a stale window; duplicate samples within an interval |
 | Saved prediction A | Patient-bound GRU What-If snapshot with valid model digest, aligned future points, `scenario_enabled=true`, and `submission_origin` stamped by the database as `authenticated_client` or `service_role` |
+| Legacy saved prediction | Pre-migration snapshot without a stored submission-origin value | Migration backfills it to `legacy_unknown`; do not infer whether it was originally an authenticated or service-role insert. |
 | Invalid predictions | Unknown UUID, other-patient UUID, unsupported engine, disabled scenario, mismatched model digest |
 | KG fixture | One reviewed provenance-complete T2DM relationship, plus candidate/unverified examples in a disposable graph |
 | SHAP fixture | Non-legacy GRU result with supported feature keys, unknown key and legacy/non-GRU examples |
@@ -87,7 +88,8 @@ Routes:
 | WHATIF-11 | Repeat with missing, blank or mismatched `patient_id` on the database row or inside the nested output JSON. | Record is excluded from the prediction-history graph; it must not appear as a Patient A prediction or SHAP node. |
 | WHATIF-12 | As Patient A, insert a prediction row while supplying `submission_origin='service_role'`. Then try the same with an approved service-role synthetic test insert claiming `authenticated_client`. | The trigger stamps the actual signed JWT role (`authenticated_client` when `auth.role() = 'authenticated'`, or `service_role` when `auth.role() = 'service_role'`), not the caller's supplied value. The `authenticated_client` label does not distinguish browser calls from backend calls using a user's JWT. |
 | WHATIF-13 | As the service role, update another field on a previously inserted snapshot and attempt to change `submission_origin`. | The original insertion-origin stamp is preserved. |
-| WHATIF-14 | Run combined What-If + KG for one authenticated-client and one service-role snapshot. Inspect the Doctor display and, only if privacy approved, the OpenAI prompt context. | The displayed route matches the database stamp. UI and AI context state that the stamp records insertion role only and does not prove the model was independently rerun by a trusted server. The prediction UUID, save time, model digest, raw forecast arrays, raw SHAP and event amounts remain excluded from the AI prompt. |
+| WHATIF-14 | Run combined What-If + KG for one authenticated-client and one service-role snapshot. Inspect the Doctor display and, only if privacy approved, the OpenAI prompt context. | The displayed Supabase JWT role matches the database stamp. UI and AI context state that the stamp records insertion role only and does not prove the model was independently rerun by a trusted server. The prediction UUID, save time, model digest, raw forecast arrays, raw SHAP and event amounts remain excluded from the AI prompt. |
+| WHATIF-15 | Run the migration against historical snapshot rows that have no original `submission_origin`, including an environment with the previous narrower two-value constraint. | Old rows become `legacy_unknown`, the narrower constraint is safely replaced, and the Doctor UI says **legacy snapshot (origin unknown)**. No historical origin is invented. |
 
 An absent warning or unavailable guardrail result is not clinical clearance.
 

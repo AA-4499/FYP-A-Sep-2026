@@ -25,6 +25,10 @@ alter table public.patient_prediction_results
 -- the legacy_unknown value could be rejected by that previous constraint.
 alter table public.patient_prediction_results
   drop constraint if exists patient_prediction_results_submission_origin_check;
+-- Remove any earlier trigger implementation while historical NULL values are
+-- backfilled; an older UPDATE trigger may otherwise preserve NULL and block
+-- the NOT NULL migration below.
+drop trigger if exists patient_prediction_results_stamp_submission_origin on public.patient_prediction_results;
 update public.patient_prediction_results
    set submission_origin = 'legacy_unknown'
  where submission_origin is null;
@@ -62,7 +66,6 @@ begin
 end;
 $$;
 revoke all on function public.stamp_prediction_result_submission_origin() from public, anon, authenticated;
-drop trigger if exists patient_prediction_results_stamp_submission_origin on public.patient_prediction_results;
 create trigger patient_prediction_results_stamp_submission_origin
 before insert or update on public.patient_prediction_results
 for each row execute function public.stamp_prediction_result_submission_origin();

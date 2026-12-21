@@ -609,9 +609,19 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
       add constraint patient_prediction_results_submission_origin_check
       check (submission_origin in ('authenticated_client', 'service_role'))`);
     await db.query('update public.patient_prediction_results set submission_origin=null where id=$1', [id(90)]);
+    // Simulate an older trigger version that preserved NULL on UPDATE.
+    await db.exec(`create or replace function public.stamp_prediction_result_submission_origin()
+      returns trigger language plpgsql as $
+      begin
+        if tg_op = 'UPDATE' then
+          new.submission_origin := old.submission_origin;
+        end if;
+        return new;
+      end;
+      $`);
     await db.exec('alter table public.patient_prediction_results enable trigger patient_prediction_results_stamp_submission_origin');
-    // Re-run against the simulated older, narrower check constraint. The migration
-    // must remove it before the UPDATE trigger writes legacy_unknown.
+    // Re-run against the simulated older, narrower constraint and older trigger.
+    // Migration must remove both before updating the legacy value.
     await db.exec(sql('supabase_prediction_results'));
     const legacyRow = await asAccount(2, tx => tx.query(
       'select submission_origin from patient_prediction_results where id=$1',

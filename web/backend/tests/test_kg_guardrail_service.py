@@ -104,7 +104,6 @@ def _row(
         "submission_origin": submission_origin,
         "created_at": "2026-12-11T00:00:00Z",
         "event_summary": "Synthetic test scenario",
-        "submission_origin": "authenticated_client",
         "output": output,
     }
 

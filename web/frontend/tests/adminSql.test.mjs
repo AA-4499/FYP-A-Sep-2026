@@ -610,15 +610,8 @@ test('Admin workspace migration and RPC contract hold in an isolated PostgreSQL 
       check (submission_origin in ('authenticated_client', 'service_role'))`);
     await db.query('update public.patient_prediction_results set submission_origin=null where id=$1', [id(90)]);
     // Simulate an older trigger version that preserved NULL on UPDATE.
-    await db.exec(`create or replace function public.stamp_prediction_result_submission_origin()
-      returns trigger language plpgsql as $legacy$
-      begin
-        if tg_op = 'UPDATE' then
-          new.submission_origin := old.submission_origin;
-        end if;
-        return new;
-      end;
-      $legacyimport assert from 'node:assert/strict';
+    await db.exec("create or replace function public.stamp_prediction_result_submission_origin() returns trigger language plpgsql as 'begin if tg_op = ''UPDATE'' then new.submission_origin := old.submission_origin; end if; return new; end;'");
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 import { PGlite } from '@electric-sql/pglite';

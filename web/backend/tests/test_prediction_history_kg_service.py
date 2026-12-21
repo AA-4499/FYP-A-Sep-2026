@@ -139,9 +139,16 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
         blank_patient = _shap_row(3)
         blank_patient["patient_id"] = "  "
         other_patient = _shap_row(4, patient_id="record-b")
+        mismatched_payload = _shap_row(5)
+        mismatched_payload["output"]["patient_id"] = "record-b"
+        missing_payload_identity = _shap_row(6)
+        missing_payload_identity["output"].pop("patient_id")
 
         response = Mock(ok=True)
-        response.json.return_value = [valid, missing_patient, blank_patient, other_patient]
+        response.json.return_value = [
+            valid, missing_patient, blank_patient, other_patient,
+            mismatched_payload, missing_payload_identity,
+        ]
         with (
             patch.object(history_kg, "supabase_config", return_value=("https://example.test", "secret-key")),
             patch.object(history_kg, "supabase_headers", return_value={"apikey": "secret-key"}),
@@ -152,6 +159,25 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
         self.assertEqual([valid], rows)
         self.assertEqual("eq.record-a", get_mock.call_args.kwargs["params"]["patient_id"])
         self.assertIn("patient_id", get_mock.call_args.kwargs["params"]["select"])
+
+    def test_prediction_history_builder_rechecks_row_and_payload_patient_identity(self):
+        valid = _shap_row(1, patient_id="record-a")
+        mismatched_payload = _shap_row(2, patient_id="record-a")
+        mismatched_payload["output"]["patient_id"] = "record-b"
+        other_patient = _shap_row(3, patient_id="record-b")
+        missing_payload_identity = _shap_row(4, patient_id="record-a")
+        missing_payload_identity["output"].pop("patient_id")
+
+        result = history_kg.build_prediction_history_shap_elements(
+            "record-a",
+            rows=[valid, mismatched_payload, other_patient, missing_payload_identity],
+        )
+        prediction_nodes = [
+            node["data"] for node in result["nodes"]
+            if node["data"].get("kind") == "PredictionResult"
+        ]
+        self.assertEqual(1, result["prediction_history_count"])
+        self.assertEqual(["pred-uuid-1"], [node["predictionId"] for node in prediction_nodes])
 
     def test_zero_rows_returns_empty_elements_and_zero_counts(self):
         with patch.object(history_kg, "fetch_recent_prediction_results", return_value=[]):

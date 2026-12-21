@@ -199,7 +199,9 @@ def fetch_recent_prediction_results(patient_id: str, limit: int = _MAX_PREDICTIO
     valid_rows = [
         dict(row)
         for row in rows
-        if isinstance(row, Mapping) and str(row.get("patient_id") or "").strip() == pid
+        if isinstance(row, Mapping)
+        and str(row.get("patient_id") or "").strip() == pid
+        and str(_parse_output_dict(row.get("output")).get("patient_id") or "").strip() == pid
     ]
     return valid_rows[:capped]
 
@@ -209,11 +211,27 @@ def build_prediction_history_shap_elements(
     rows: Optional[Sequence[Mapping[str, Any]]] = None,
 ) -> Dict[str, Any]:
     """Build ephemeral Cytoscape nodes/edges for up to 4 recent predictions and their top SHAP drivers."""
-    recent_rows = (
-        list(rows)[:_MAX_PREDICTION_SLOTS]
+    pid = str(patient_id or "").strip()
+    candidate_rows = (
+        list(rows)
         if rows is not None
-        else fetch_recent_prediction_results(patient_id, limit=_MAX_PREDICTION_SLOTS)
+        else fetch_recent_prediction_results(pid, limit=_MAX_PREDICTION_SLOTS)
     )
+    # Keep a second ownership check at the graph-builder boundary. This also
+    # protects internal callers that supply rows directly instead of using the
+    # patient-filtered Supabase reader above.
+    recent_rows: List[Dict[str, Any]] = []
+    for candidate in candidate_rows:
+        if not isinstance(candidate, Mapping):
+            continue
+        if str(candidate.get("patient_id") or "").strip() != pid:
+            continue
+        candidate_output = _parse_output_dict(candidate.get("output"))
+        if str(candidate_output.get("patient_id") or "").strip() != pid:
+            continue
+        recent_rows.append(dict(candidate))
+        if len(recent_rows) >= _MAX_PREDICTION_SLOTS:
+            break
     if not recent_rows:
         return {
             "nodes": [],

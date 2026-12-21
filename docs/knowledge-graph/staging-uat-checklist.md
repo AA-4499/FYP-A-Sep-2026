@@ -83,6 +83,8 @@ Routes:
 | WHATIF-07 | Submit UUID for another patient or unknown prediction. | `404`; no graph analysis/draft. |
 | WHATIF-08 | Approved fault-injection: saved-prediction store unavailable. | Sanitised `503`; no CGM/Aura graph query follows. |
 | WHATIF-09 | Test optional OpenAI only after privacy approval. | Prompt contains minimised summary only; prediction UUID, timestamp, digest, raw trajectories, raw SHAP and event amounts are absent. Otherwise keep rules mode enabled. |
+| WHATIF-10 | Use a synthetic saved prediction whose database row and nested output both contain Patient A's ID. | It may appear in Patient A's prediction history. |
+| WHATIF-11 | Repeat with missing, blank or mismatched `patient_id` on the database row or inside the nested output JSON. | Record is excluded from the prediction-history graph; it must not appear as a Patient A prediction or SHAP node. |
 
 An absent warning or unavailable guardrail result is not clinical clearance.
 
@@ -107,6 +109,8 @@ An absent warning or unavailable guardrail result is not clinical clearance.
 | SHAP-04 | Include legacy ablation or non-GRU prediction. | No SHAP-to-concept links. |
 | SHAP-05 | Reload/recompose the same graph. | No duplicate model-attribution edges; link count stays stable. |
 | SHAP-06 | Compare Aura graph state before/after graph read. | No ontology node or clinical relationship written by this viewer feature. |
+| SHAP-07 | Select an exact grouped SHAP saved prediction and inspect its feature list/details. | It is labelled **Ranked SHAP Feature Impact** / **SHAP impact**; only the exact allowlisted keys can have viewer-only concept links. |
+| SHAP-08 | Select a legacy saved explanation created by the older ablation fallback. | It is labelled **Ranked legacy ablation sensitivity** / **Ablation delta** with **Legacy ablation** warning and an “ablation details” pop-out label; it is never described as exact grouped SHAP and receives no ontology model-attribution links. |
 
 ### F. Recommendation review, publication and access
 

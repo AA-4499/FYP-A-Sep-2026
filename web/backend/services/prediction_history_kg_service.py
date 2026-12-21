@@ -249,7 +249,7 @@ def build_prediction_history_shap_elements(
                 "category": "prediction_history",
                 "description": (
                     "Recent saved GRU glucose predictions (up to 4 most recent runs) "
-                    "with ranked SHAP feature attributions."
+                    "with ranked explanation features labelled as exact grouped SHAP or legacy ablation."
                 ),
                 "source": "Supabase prediction history",
             }
@@ -387,7 +387,7 @@ def build_prediction_history_shap_elements(
                         "kind": "ShapFeature",
                         "category": cat,
                         "description": impact_summary,
-                        "source": "GRU SHAP explanation",
+                        "source": "Legacy ablation sensitivity" if is_legacy else "Exact grouped SHAP explanation",
                         "rank": rank,
                         "featureKey": feature_key,
                         "featureLabel": label,

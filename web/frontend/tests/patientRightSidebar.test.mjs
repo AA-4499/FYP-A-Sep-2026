@@ -1155,6 +1155,129 @@ test('Saved SHAP context links existing ontology concepts without becoming clini
   assert.ok(!predictionsView.some((node) => node.id === 'concept-hba1c'));
 });
 
+test('Legacy ablation history is never labelled as exact SHAP in the Doctor inspector or pop-out', async () => {
+  const originalFetch = globalThis.fetch;
+  const predictionId = 'legacy-ablation-prediction';
+  const shapId = 'legacy-ablation-prediction::shap::recent_glucose';
+  globalThis.fetch = async () => new Response(
+    JSON.stringify({
+      patient_id: mockPatient.id,
+      elements: {
+        nodes: [
+          { data: { id: 'patient', label: 'Patient', kind: 'Patient', category: 'patient' } },
+          {
+            data: {
+              id: predictionId,
+              label: 'Legacy prediction',
+              kind: 'PredictionResult',
+              category: 'prediction',
+              engine: 'gru',
+              predictionId: 'c3f7f148-879e-4f8d-b86b-02f9bb0a3a9a',
+              isLegacyAblation: true,
+              rankedFeatures: [
+                {
+                  rank: 1,
+                  featureKey: 'recent_glucose',
+                  label: 'Recent glucose',
+                  shapValue: -3.2,
+                  absShapValue: 3.2,
+                  direction: 'negative',
+                  impactSummary: 'Lowers predicted glucose by -3.2 mg/dL (legacy ablation)',
+                },
+              ],
+            },
+          },
+          {
+            data: {
+              id: shapId,
+              label: 'Recent glucose',
+              kind: 'ShapFeature',
+              category: 'shap_negative',
+              featureKey: 'recent_glucose',
+              featureLabel: 'Recent glucose',
+              parentPredictionId: predictionId,
+              shapValue: -3.2,
+              absShapValue: 3.2,
+              direction: 'negative',
+              impactSummary: 'Lowers predicted glucose by -3.2 mg/dL (legacy ablation)',
+              isLegacyAblation: true,
+            },
+          },
+        ],
+        edges: [
+          {
+            data: {
+              id: 'legacy-prediction-to-feature',
+              source: predictionId,
+              target: shapId,
+              label: 'legacy ablation feature',
+              evidenceStatus: 'shap_negative',
+              sourceRefs: [],
+            },
+          },
+        ],
+      },
+      stats: { matched_concept_count: 0 },
+    }),
+    { status: 200, headers: { 'content-type': 'application/json' } },
+  );
+
+  const renderedText = (value) => {
+    if (value === null || value === undefined || typeof value === 'boolean') return '';
+    if (typeof value === 'string' || typeof value === 'number') return String(value);
+    if (Array.isArray(value)) return value.map(renderedText).join(' ');
+    if (typeof value === 'object' && value.props) return renderedText(value.props.children);
+    return '';
+  };
+
+  try {
+    let tree;
+    await act(async () => {
+      tree = create(
+        React.createElement(PatientKnowledgeGraphPanel, {
+          patient: mockPatient,
+          patientId: mockPatient.id,
+          viewerRole: 'doctor',
+        }),
+        { createNodeMock: () => ({}) },
+      );
+    });
+    assert.ok(lastTapHandler, 'Cytoscape tap listener should be registered');
+
+    await act(async () => {
+      lastTapHandler({ target: { id: () => predictionId, data: () => 'prediction' } });
+    });
+    let rendered = JSON.stringify(tree.toJSON());
+    assert.ok(rendered.includes('Ranked legacy ablation sensitivity'));
+    assert.ok(!rendered.includes('Ranked SHAP Feature Impact'));
+
+    await act(async () => {
+      lastTapHandler({ target: { id: () => shapId, data: () => 'shap_negative' } });
+    });
+    rendered = JSON.stringify(tree.toJSON());
+    assert.ok(rendered.includes('Ablation delta'));
+    assert.ok(!rendered.includes('SHAP impact'));
+
+    const popoutButton = tree.root.findAllByType('button').find((button) =>
+      renderedText(button.props.children).includes('Pop out details'),
+    );
+    assert.ok(popoutButton, 'Legacy explanation should be expandable');
+    await act(async () => {
+      popoutButton.props.onClick();
+    });
+    const dialog = tree.root.findByProps({ 'data-testid': 'prediction-shap-popout' });
+    assert.equal(dialog.props['aria-label'], 'Recent glucose ablation details');
+    const popoutText = JSON.stringify(tree.toJSON());
+    assert.ok(popoutText.includes('Ablation delta'));
+    assert.ok(!popoutText.includes('SHAP impact'));
+
+    act(() => tree.unmount());
+  } finally {
+    globalThis.fetch = originalFetch;
+    lastTapHandler = null;
+  }
+});
+
 test('Doctor SHAP inspector labels linked ontology concepts as model context only', async () => {
   const originalFetch = globalThis.fetch;
   const predictionId = 'pred-shap-context-2';

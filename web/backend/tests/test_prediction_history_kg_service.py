@@ -216,6 +216,10 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
         self.assertEqual("pred-uuid-1", p1["predictionId"])
         self.assertFalse(p1["isLegacyAblation"])
         self.assertEqual(5, len(p1["rankedFeatures"]))
+        exact_shap_nodes = [
+            node["data"] for node in res["nodes"] if node["data"].get("kind") == "ShapFeature"
+        ]
+        self.assertTrue(all(node["source"] == "Exact grouped SHAP explanation" for node in exact_shap_nodes))
 
         # Only top 4 appear as child SHAP nodes (5th feature time_of_day is excluded from graph nodes)
         self.assertIn("predict_result_1::shap::planned_carbohydrates", nodes_by_id)
@@ -351,6 +355,7 @@ class PredictionHistoryKgServiceTests(unittest.TestCase):
 
         shap_nodes = [d for d in nodes_by_id.values() if d["kind"] == "ShapFeature"]
         self.assertTrue(all(d["isLegacyAblation"] for d in shap_nodes))
+        self.assertTrue(all(d["source"] == "Legacy ablation sensitivity" for d in shap_nodes))
 
     def test_missing_engine_metadata_is_not_defaulted_to_gru(self):
         row = _shap_row(1)

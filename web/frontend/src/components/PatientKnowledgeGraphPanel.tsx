@@ -276,10 +276,12 @@ function RankedShapFeatureList({
   features,
   showImpactSummary = false,
   showPolarityCounts = false,
+  isLegacyAblation = false,
 }: {
   features: KgRankedShapFeature[];
   showImpactSummary?: boolean;
   showPolarityCounts?: boolean;
+  isLegacyAblation?: boolean;
 }) {
   const sorted = [...features].sort((a, b) => a.rank - b.rank);
   const maxAbs = Math.max(...sorted.map((f) => f.absShapValue), 0.01);
@@ -289,7 +291,9 @@ function RankedShapFeatureList({
   return (
     <div className="space-y-2 border-t border-slate-200/70 pt-2.5">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-[11px] font-bold text-slate-800">Ranked SHAP Feature Impact</p>
+        <p className="text-[11px] font-bold text-slate-800">
+          {isLegacyAblation ? "Ranked legacy ablation sensitivity" : "Ranked SHAP Feature Impact"}
+        </p>
         {showPolarityCounts && (
           <div className="flex flex-wrap items-center gap-1.5">
             <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-semibold text-rose-700">
@@ -1715,7 +1719,10 @@ export function PatientKnowledgeGraphPanel({
               )}
 
               {selectedNode.rankedFeatures && selectedNode.rankedFeatures.length > 0 ? (
-                <RankedShapFeatureList features={selectedNode.rankedFeatures} />
+                <RankedShapFeatureList
+                  features={selectedNode.rankedFeatures}
+                  isLegacyAblation={selectedNode.isLegacyAblation}
+                />
               ) : (
                 <LegacyShapNotice compact />
               )}
@@ -1761,7 +1768,9 @@ export function PatientKnowledgeGraphPanel({
               <dl className="grid grid-cols-2 gap-1.5 text-xs">
                 {selectedNode.shapValue !== undefined && (
                   <div>
-                    <dt className="text-slate-400">SHAP impact</dt>
+                    <dt className="text-slate-400">
+                      {selectedNode.isLegacyAblation ? "Ablation delta" : "SHAP impact"}
+                    </dt>
                     <dd
                       className={`font-bold ${
                         selectedNode.shapValue >= 0 ? "text-rose-700" : "text-emerald-700"
@@ -2013,7 +2022,9 @@ export function PatientKnowledgeGraphPanel({
             aria-label={
               popoutNode.category === "prediction"
                 ? `${popoutNode.id} prediction details`
-                : `${popoutNode.featureLabel || popoutNode.label} SHAP details`
+                : popoutNode.isLegacyAblation
+                  ? (popoutNode.featureLabel || popoutNode.label) + " ablation details"
+                  : (popoutNode.featureLabel || popoutNode.label) + " SHAP details"
             }
             data-testid="prediction-shap-popout"
             className="max-w-lg w-full max-h-[85vh] overflow-y-auto rounded-2xl border border-slate-200 bg-white p-5 shadow-xl space-y-4 text-xs"
@@ -2160,6 +2171,7 @@ export function PatientKnowledgeGraphPanel({
                     features={popoutNode.rankedFeatures}
                     showImpactSummary
                     showPolarityCounts
+                    isLegacyAblation={popoutNode.isLegacyAblation}
                   />
                 ) : (
                   <LegacyShapNotice />
@@ -2210,7 +2222,9 @@ export function PatientKnowledgeGraphPanel({
                 <dl className="grid grid-cols-2 gap-2.5 rounded-xl border border-slate-200/80 bg-slate-50/70 p-3">
                   {popoutNode.shapValue !== undefined && (
                     <div>
-                      <dt className="text-slate-400">SHAP impact</dt>
+                      <dt className="text-slate-400">
+                        {popoutNode.isLegacyAblation ? "Ablation delta" : "SHAP impact"}
+                      </dt>
                       <dd
                         className={`text-sm font-bold ${
                           popoutNode.shapValue >= 0 ? "text-rose-700" : "text-emerald-700"
